@@ -1,171 +1,313 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { MobileTelemetrySheet } from './components/MobileTelemetrySheet';
 import { ProcessCards } from './components/ProcessCards';
 import { ProcessTable, type SortDirection, type SortField } from './components/ProcessTable';
-import { createBrowserMockSnapshot, tauriBridge } from './ipc/bridge';
+import { SparklineCanvas } from './components/SparklineCanvas';
+import { TimeTravelScrubber } from './components/TimeTravelScrubber';
+import { createBrowserMockSnapshot, tauriBridge, type TelemetryBridge } from './ipc/bridge';
 import { decodeSystemSnapshot } from './ipc/decoder';
 import type { ProcessActionCommand } from './ipc/types';
 import { TelemetryStore, type TelemetryViewState } from './store/telemetryStore';
+import { cpuSeverityClass, formatBytes, formatUptime } from './utils/format';
 
 const MOBILE_BREAKPOINT_PX = 768;
 
-export function App() {
-  const [store] = useState(() => new TelemetryStore());
+interface AppProps {
+  bridge?: TelemetryBridge;
+}
+
+export function App({ bridge = tauriBridge }: AppProps) {
+  const storeRef = useRef<TelemetryStore | null>(null);
+  if (storeRef.current === null) {
+    storeRef.current = new TelemetryStore();
+  }
+  const store = storeRef.current;
+
   const [view, setView] = useState<TelemetryViewState>(() => store.getViewState());
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
   const [groupByContainer, setGroupByContainer] = useState(false);
   const [sortField, setSortField] = useState<SortField>('cpu');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [suspendedPids, setSuspendedPids] = useState<Set<number>>(() => new Set());
-  const [killedPids, setKilledPids] = useState<Set<number>>(() => new Set());
-  const [isMobile, setIsMobile] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT_PX,
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT_PX : false,
   );
 
+  const mockSuspendedRef = useRef<Set<number>>(new Set());
+  const mockKilledRef = useRef<Set<number>>(new Set());
+
   useEffect(() => {
-    const onResize = () => setIsMobile(window.innerWidth < MOBILE_BREAKPOINT_PX);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < MOBILE_BREAKPOINT_PX);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
   }, []);
 
   useEffect(() => {
-    if (!tauriBridge.isTauriRuntime()) {
-      let tick = 0;
-      const pushMock = () => {
-        store.ingestSnapshot(createBrowserMockSnapshot(tick, suspendedPids, killedPids));
-        setView(store.getViewState());
-        tick += 1;
-      };
-      pushMock();
-      const timer = window.setInterval(pushMock, 500);
-      return () => window.clearInterval(timer);
-    }
+    let disposed = false;
+    let unsubscribe: (() => void) | null = null;
+    let mockTimer: number | null = null;
 
-    let unsub: (() => void) | null = null;
-    void (async () => {
-      unsub = await tauriBridge.subscribeTelemetry((bytes) => {
-        store.ingestSnapshot(decodeSystemSnapshot(bytes));
-        setView(store.getViewState());
-      });
-      const [catalog, history] = await Promise.all([
-        tauriBridge.getStaticCatalog(),
-        tauriBridge.getHistory(),
-      ]);
-      store.seedStaticCatalog(catalog);
-      store.seedHistory(history);
-      setView(store.getViewState());
-    })();
-    return () => {
-      unsub?.();
+    const startStream = async () => {
+      if (bridge.isTauriRuntime()) {
+        try {
+          unsubscribe = await bridge.subscribeTelemetry((bytes) => {
+            if (disposed) {
+              return;
+            }
+            const decoded = decodeSystemSnapshot(bytes);
+            store.ingestSnapshot(decoded);
+            setView(store.getViewState());
+          });
+          const [catalog, history] = await Promise.all([
+            bridge.getStaticCatalog(),
+            bridge.getHistory(),
+          ]);
+          if (!disposed) {
+            store.seedStaticCatalog(catalog);
+            store.seedHistory(history);
+            setView(store.getViewState());
+          }
+        } catch (err) {
+          if (!disposed) {
+            setActionError(err instanceof Error ? err.message : String(err));
+          }
+        }
+      } else {
+        let tick = 0;
+        const emit = () => {
+          if (disposed) {
+            return;
+          }
+          const snap = createBrowserMockSnapshot(
+            tick,
+            mockSuspendedRef.current,
+            mockKilledRef.current,
+          );
+          tick += 1;
+          store.ingestSnapshot(snap);
+          setView(store.getViewState());
+        };
+        emit();
+        mockTimer = window.setInterval(emit, 500);
+      }
     };
-  }, [store, suspendedPids, killedPids]);
+
+    void startStream();
+
+    return () => {
+      disposed = true;
+      if (unsubscribe) {
+        unsubscribe();
+      }
+      if (mockTimer !== null) {
+        window.clearInterval(mockTimer);
+      }
+    };
+  }, [bridge, store]);
 
   const filteredRows = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) {
+    const needle = searchQuery.trim().toLowerCase();
+    if (!needle) {
       return view.rows;
     }
     return view.rows.filter(
-      (row) =>
-        row.name.toLowerCase().includes(q) ||
-        String(row.pid).includes(q) ||
-        (row.groupOrContainer?.toLowerCase().includes(q) ?? false),
+      (r) =>
+        r.name.toLowerCase().includes(needle) ||
+        String(r.pid).includes(needle) ||
+        (r.groupOrContainer?.toLowerCase().includes(needle) ?? false),
     );
   }, [view.rows, searchQuery]);
 
-  const selectedRow = useMemo(
-    () => (selectedKey ? view.rows.find((r) => r.keyString === selectedKey) ?? null : null),
-    [selectedKey, view.rows],
-  );
+  const selectedRow = useMemo(() => {
+    if (!selectedKey) {
+      return null;
+    }
+    return view.rows.find((r) => r.keyString === selectedKey) ?? null;
+  }, [view.rows, selectedKey]);
 
-  const handleSortChange = useCallback(
-    (field: SortField) => {
-      if (field === sortField) {
-        setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-      } else {
-        setSortField(field);
-        setSortDirection('desc');
+  const handleSortChange = (field: SortField) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+    } else {
+      setSortField(field);
+      setSortDirection(field === 'name' || field === 'pid' ? 'asc' : 'desc');
+    }
+  };
+
+  const handleAction = async (pid: number, action: ProcessActionCommand) => {
+    setActionError(null);
+    if (!bridge.isTauriRuntime()) {
+      if (action === 'suspend') {
+        mockSuspendedRef.current.add(pid);
+      } else if (action === 'resume') {
+        mockSuspendedRef.current.delete(pid);
+      } else if (action === 'terminate' || action === 'kill') {
+        mockKilledRef.current.add(pid);
       }
-    },
-    [sortField],
-  );
-
-  const handleAction = useCallback(async (pid: number, action: ProcessActionCommand) => {
-    if (tauriBridge.isTauriRuntime()) {
-      await tauriBridge.dispatchProcessAction(pid, action);
       return;
     }
-    if (action === 'suspend') {
-      setSuspendedPids((prev) => new Set(prev).add(pid));
-    } else if (action === 'resume') {
-      setSuspendedPids((prev) => {
-        const next = new Set(prev);
-        next.delete(pid);
-        return next;
-      });
-    } else if (action === 'kill' || action === 'terminate') {
-      setKilledPids((prev) => new Set(prev).add(pid));
+    try {
+      await bridge.dispatchProcessAction(pid, action);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
     }
-  }, []);
+  };
+
+  const cpuPct = view.system?.cpu_total_percent ?? 0;
+  const memUsed = view.system?.mem_used_bytes ?? 0;
+  const memTotal = view.system?.mem_total_bytes ?? 0;
+  const memPct = memTotal > 0 ? (memUsed / memTotal) * 100 : 0;
+  const cpuSev = cpuSeverityClass(cpuPct);
 
   return (
     <div className="app-shell">
       <header className="topbar">
-        <strong>sysmon</strong>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <input
-            aria-label="Filter processes"
-            placeholder="Filter PID, name, group..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
-          <button type="button" onClick={() => setGroupByContainer((prev) => !prev)}>
-            {groupByContainer ? 'Ungrouped' : 'Group by Container/Service'}
-          </button>
+        <div className="brand-group">
+          <span className="brand-title">SYSMON</span>
+          <span className="badge">{view.capabilities?.privilege_mode ?? 'Connecting'}</span>
+          <span className="badge num">{view.rows.length} processes</span>
+        </div>
+
+        <div className="brand-group">
+          <span className="badge num">
+            Up {formatUptime(view.system?.uptime_secs ?? 0)}
+          </span>
+          {view.system?.temp_celsius !== null && view.system?.temp_celsius !== undefined ? (
+            <span className="badge num">{view.system.temp_celsius.toFixed(1)} °C</span>
+          ) : null}
+          <span className={`badge ${view.isScrubbing ? 'badge--scrub' : 'badge--live'}`}>
+            {view.isScrubbing ? 'TIME-TRAVEL' : 'STREAMING'}
+          </span>
         </div>
       </header>
 
-      <main className="main-content" style={{ flex: 1, minHeight: 0, display: 'flex' }}>
+      <section className="metrics-grid" aria-label="System Overview">
+        <div className="metric-card">
+          <div className="metric-card__head">
+            <span>TOTAL CPU</span>
+            <span className="num">
+              {view.system && view.system.cpu_per_core_percent.length > 0
+                ? `${view.system.cpu_per_core_percent.length} cores`
+                : 'Not measured'}
+            </span>
+          </div>
+          <div
+            className={`metric-card__value num ${
+              cpuSev === 'crit'
+                ? 'metric-card__value--crit'
+                : cpuSev === 'warn'
+                  ? 'metric-card__value--warn'
+                  : ''
+            }`}
+          >
+            {cpuPct.toFixed(1)}%
+          </div>
+          <SparklineCanvas samples={view.cpuHistory} width={220} height={36} label="Global CPU sparkline" />
+        </div>
+
+        <div className="metric-card">
+          <div className="metric-card__head">
+            <span>MEMORY</span>
+            <span className="num">{memPct.toFixed(1)}%</span>
+          </div>
+          <div className="metric-card__value num">
+            {formatBytes(memUsed)} / {formatBytes(memTotal)}
+          </div>
+          <SparklineCanvas
+            samples={view.memHistory}
+            width={220}
+            height={36}
+            strokeColor="#10B981"
+            label="Global memory sparkline"
+          />
+        </div>
+      </section>
+
+      <TimeTravelScrubber
+        isScrubbing={view.isScrubbing}
+        scrubSeconds={view.scrubSeconds}
+        ringLength={view.ringLength}
+        inspectedFrameSeq={view.inspectedFrameSeq}
+        onScrub={(secs) => {
+          store.scrubToSeconds(secs);
+          setView(store.getViewState());
+        }}
+        onReturnLive={() => {
+          store.returnToLive();
+          setView(store.getViewState());
+        }}
+      />
+
+      <div className="controls-bar">
+        <div className="controls-left">
+          <input
+            type="search"
+            className="search-input"
+            placeholder="Filter PID, name, or container..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label="Filter processes"
+          />
+          {!isMobile ? (
+            <button
+              type="button"
+              className={`btn ${groupByContainer ? 'btn--active' : ''}`}
+              onClick={() => setGroupByContainer((prev) => !prev)}
+            >
+              Group by Container/Service
+            </button>
+          ) : null}
+        </div>
+        {actionError ? (
+          <span className="badge" style={{ color: 'var(--crit)', borderColor: 'var(--crit)' }}>
+            {actionError}
+          </span>
+        ) : null}
+      </div>
+
+      <main className="main-workspace">
         {isMobile ? (
-          <ProcessCards
-            rows={filteredRows}
-            onAction={handleAction}
-            onSelectCard={(row) => setSelectedKey(row.keyString)}
-          />
+          <>
+            <ProcessCards
+              rows={filteredRows}
+              onAction={(pid, action) => void handleAction(pid, action)}
+              onSelectCard={(row) => setSelectedKey(row.keyString)}
+            />
+            <MobileTelemetrySheet
+              row={selectedRow}
+              hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+              onAction={(pid, action) => void handleAction(pid, action)}
+              onClose={() => setSelectedKey(null)}
+            />
+          </>
         ) : (
-          <ProcessTable
-            rows={filteredRows}
-            capabilities={view.capabilities}
-            selectedKey={selectedKey}
-            groupByContainer={groupByContainer}
-            sortField={sortField}
-            sortDirection={sortDirection}
-            onSortChange={handleSortChange}
-            onSelectRow={(row) => setSelectedKey(row.keyString)}
-          />
+          <>
+            <ProcessTable
+              rows={filteredRows}
+              capabilities={view.capabilities}
+              selectedKey={selectedKey}
+              groupByContainer={groupByContainer}
+              sortField={sortField}
+              sortDirection={sortDirection}
+              onSortChange={handleSortChange}
+              onSelectRow={(row) => setSelectedKey(row.keyString)}
+            />
+            <InspectorDrawer
+              row={selectedRow}
+              hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+              onAction={(pid, action) => void handleAction(pid, action)}
+              onClose={() => setSelectedKey(null)}
+            />
+          </>
         )}
       </main>
-
-      {selectedRow &&
-        (isMobile ? (
-          <MobileTelemetrySheet
-            row={selectedRow}
-            hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
-            onAction={handleAction}
-            onClose={() => setSelectedKey(null)}
-          />
-        ) : (
-          <InspectorDrawer
-            row={selectedRow}
-            hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
-            onAction={handleAction}
-            onClose={() => setSelectedKey(null)}
-          />
-        ))}
     </div>
   );
 }
 
 export default App;
+

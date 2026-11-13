@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { InspectorDrawer } from './components/InspectorDrawer';
+import { MobileTelemetrySheet } from './components/MobileTelemetrySheet';
+import { ProcessCards } from './components/ProcessCards';
 import { ProcessTable, type SortDirection, type SortField } from './components/ProcessTable';
 import { createBrowserMockSnapshot, tauriBridge } from './ipc/bridge';
 import { decodeSystemSnapshot } from './ipc/decoder';
 import type { ProcessActionCommand } from './ipc/types';
 import { TelemetryStore, type TelemetryViewState } from './store/telemetryStore';
+
+const MOBILE_BREAKPOINT_PX = 768;
 
 export function App() {
   const [store] = useState(() => new TelemetryStore());
@@ -16,6 +20,15 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [suspendedPids, setSuspendedPids] = useState<Set<number>>(() => new Set());
   const [killedPids, setKilledPids] = useState<Set<number>>(() => new Set());
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT_PX,
+  );
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth < MOBILE_BREAKPOINT_PX);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     if (!tauriBridge.isTauriRuntime()) {
@@ -115,26 +128,42 @@ export function App() {
       </header>
 
       <main className="main-content" style={{ flex: 1, minHeight: 0, display: 'flex' }}>
-        <ProcessTable
-          rows={filteredRows}
-          capabilities={view.capabilities}
-          selectedKey={selectedKey}
-          groupByContainer={groupByContainer}
-          sortField={sortField}
-          sortDirection={sortDirection}
-          onSortChange={handleSortChange}
-          onSelectRow={(row) => setSelectedKey(row.keyString)}
-        />
+        {isMobile ? (
+          <ProcessCards
+            rows={filteredRows}
+            onAction={handleAction}
+            onSelectCard={(row) => setSelectedKey(row.keyString)}
+          />
+        ) : (
+          <ProcessTable
+            rows={filteredRows}
+            capabilities={view.capabilities}
+            selectedKey={selectedKey}
+            groupByContainer={groupByContainer}
+            sortField={sortField}
+            sortDirection={sortDirection}
+            onSortChange={handleSortChange}
+            onSelectRow={(row) => setSelectedKey(row.keyString)}
+          />
+        )}
       </main>
 
-      {selectedRow && (
-        <InspectorDrawer
-          row={selectedRow}
-          hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
-          onAction={handleAction}
-          onClose={() => setSelectedKey(null)}
-        />
-      )}
+      {selectedRow &&
+        (isMobile ? (
+          <MobileTelemetrySheet
+            row={selectedRow}
+            hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+            onAction={handleAction}
+            onClose={() => setSelectedKey(null)}
+          />
+        ) : (
+          <InspectorDrawer
+            row={selectedRow}
+            hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+            onAction={handleAction}
+            onClose={() => setSelectedKey(null)}
+          />
+        ))}
     </div>
   );
 }

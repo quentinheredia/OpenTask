@@ -10,6 +10,8 @@ pub mod procfs;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod android_sandbox;
 #[cfg(any(target_os = "linux", target_os = "android"))]
+pub mod helper_protocol;
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod unix_io;
 
 #[derive(Debug, Clone, Copy)]
@@ -43,7 +45,8 @@ pub trait PlatformProbe: Send {
 // ==========================================================
 // Compile-Time OS Routing
 // ==========================================================
-#[cfg(target_os = "linux")]
+// The /proc probe also runs on Android, inside the Tier 2 helper.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod linux;
 #[cfg(target_os = "linux")]
 pub type NativeProbe = linux::LinuxProbe;

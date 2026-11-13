@@ -3,8 +3,9 @@
 //! Tier 1, sandboxed: system metrics from `SandboxReader`, and the only
 //! process an app can see in `/proc` under `hidepid=2`: itself. Other apps
 //! come from `ActivityManager` (feat/android-activity-manager).
-//! Tier 2, Shizuku/ADB: the privileged helper serves every process over
-//! `\0sysmon_privileged_helper` (feat/android-helper-protocol).
+//! Tier 2, Shizuku/ADB: when the privileged helper answers on its abstract
+//! socket, every call goes to it (`HelperClient`). If it stops answering,
+//! the probe falls back to Tier 1.
 
 use std::path::Path;
 use std::time::Instant;
@@ -12,7 +13,8 @@ use std::time::Instant;
 use anyhow::{bail, Context, Result};
 use rustix::fs::CWD;
 
-use super::android_sandbox::{detect_privilege, SandboxReader, HELPER_SOCKET_NAME};
+use super::android_sandbox::{SandboxReader, HELPER_SOCKET_NAME};
+use super::helper_protocol::HelperClient;
 use super::procfs::{self, normalize_state, parse_pid_stat};
 use super::unix_io::read_file;
 use super::{PlatformProbe, ProcessAction};
@@ -24,7 +26,7 @@ use crate::rates::{RateTracker, RawCounters};
 
 pub struct AndroidProbe {
     sandbox: SandboxReader,
-    privilege_mode: PrivilegeMode,
+    helper: Option<HelperClient>,
     own_pid: Pid,
     buf: Vec<u8>,
     rates: RateTracker,
@@ -37,7 +39,7 @@ impl AndroidProbe {
     pub fn new() -> Result<Self> {
         Ok(Self {
             sandbox: SandboxReader::new(Path::new("/"))?,
-            privilege_mode: detect_privilege(HELPER_SOCKET_NAME),
+            helper: HelperClient::connect(HELPER_SOCKET_NAME).ok(),
             own_pid: rustix::process::getpid().as_raw_nonzero().get() as Pid,
             buf: vec![0; 8 * 1024],
             rates: RateTracker::with_capacity(16),
@@ -75,12 +77,15 @@ impl AndroidProbe {
 
 impl PlatformProbe for AndroidProbe {
     fn capabilities(&self) -> TelemetryCapabilities {
-        TelemetryCapabilities {
-            can_read_all_processes: false,
-            has_per_pid_network: false,
-            has_socket_table: false,
-            can_suspend_resume: false,
-            privilege_mode: self.privilege_mode,
+        match &self.helper {
+            Some(helper) => helper.capabilities(),
+            None => TelemetryCapabilities {
+                can_read_all_processes: false,
+                has_per_pid_network: false,
+                has_socket_table: false,
+                can_suspend_resume: false,
+                privilege_mode: PrivilegeMode::AndroidSandboxed,
+            },
         }
     }
 
@@ -89,6 +94,15 @@ impl PlatformProbe for AndroidProbe {
         system_out: &mut SystemMetrics,
         process_deltas: &mut Vec<ProcessDelta>,
     ) -> Result<()> {
+        if let Some(helper) = &mut self.helper {
+            match helper.poll_fast_metrics(system_out, process_deltas) {
+                Ok(()) => return Ok(()),
+                Err(err) => {
+                    tracing::warn!("privileged helper lost, falling back to Tier 1: {err:#}");
+                    self.helper = None;
+                }
+            }
+        }
         self.sandbox.poll_system(system_out)?;
         process_deltas.clear();
         self.rates
@@ -99,6 +113,9 @@ impl PlatformProbe for AndroidProbe {
     }
 
     fn fetch_static_process_info(&mut self, key: ProcessKey) -> Result<StaticProcessInfo> {
+        if let Some(helper) = &mut self.helper {
+            return helper.fetch_static_process_info(key);
+        }
         if key.pid != self.own_pid {
             bail!(
                 "pid {} is another app's; sandboxed apps see only their own process",
@@ -130,6 +147,9 @@ impl PlatformProbe for AndroidProbe {
     }
 
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        bail!("Android {action:?} on pid {pid} is not implemented yet (Phase 1, task A4)")
+        match &self.helper {
+            Some(helper) => helper.execute_action(pid, action),
+            None => bail!("{action:?} on pid {pid} needs the privileged helper (Shizuku or ADB)"),
+        }
     }
 }

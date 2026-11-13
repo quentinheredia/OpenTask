@@ -62,6 +62,10 @@ Install the cross targets once with
 `rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-linux-android x86_64-linux-android`
 (plus whichever of the two Windows targets the host lacks).
 
+On a Windows host without MSVC Build Tools nothing links, `cargo check`
+included. Phase 0 was verified in Docker (`rust:1`); `SYNC_STATUS.md`,
+*Building on the owner's machine*, has the command.
+
 ### 0.3 Which rule wins
 
 Where `dual_agent_orchestration_protocol.md` contradicts GITHUB.md, **GITHUB.md
@@ -109,37 +113,37 @@ Each pull request is merged before the next one is cut, so none is stacked.
 - [x] Write `Implementation_phase0.md` (this file) and `Implementation_phase1.md`.
 
 ### 2.2 `feat/contract-lock`
-- [ ] **First commit, on its own:** `crates/sysmon-core/tests/contract.rs`, which
+- [x] **First commit, on its own:** `crates/sysmon-core/tests/contract.rs`, which
       fails because there is no workspace or `sysmon-core` crate yet.
-- [ ] Root `Cargo.toml` as in the blueprint §4.1, plus serde's `rc` feature (§3.1).
-- [ ] `crates/sysmon-core/Cargo.toml` as in the blueprint §4.2, plus
+- [x] Root `Cargo.toml` as in the blueprint §4.1, plus serde's `rc` feature (§3.1).
+- [x] `crates/sysmon-core/Cargo.toml` as in the blueprint §4.2, plus
       `mock-telemetry = []` and `tracing`.
-- [ ] `model.rs`: the blueprint §5.1, with only the changes in §3.1.
-- [ ] `platform/mod.rs`: the blueprint §5.2, plus a `compile_error!` for any
+- [x] `model.rs`: the blueprint §5.1, with only the changes in §3.1.
+- [x] `platform/mod.rs`: the blueprint §5.2, plus a `compile_error!` for any
       other OS.
-- [ ] `platform/{linux,windows,android}.rs`: stub probes (§3.3).
-- [ ] `crates/sysmon-tui`, `crates/sysmon-app`: placeholder binaries that depend
+- [x] `platform/{linux,windows,android}.rs`: stub probes (§3.3).
+- [x] `crates/sysmon-tui`, `crates/sysmon-app`: placeholder binaries that depend
       on `sysmon-core`, so the crate graph is checked from day one (§3.5).
-- [ ] `Linux/README.md`, `Windows/README.md`, `Android/README.md`: what each
+- [x] `Linux/README.md`, `Windows/README.md`, `Android/README.md`: what each
       folder will hold, and that nothing in it is built yet.
-- [ ] All checks in §0.2 pass. `contract.rs` passes.
+- [x] All checks in §0.2 pass. `contract.rs` passes.
 
 ### 2.3 `feat/mock-telemetry`
-- [ ] **First commit, on its own:** `crates/sysmon-core/tests/mock_telemetry.rs`,
+- [x] **First commit, on its own:** `crates/sysmon-core/tests/mock_telemetry.rs`,
       which fails because `spawn_collector` and the `mock-telemetry` feature do
       not exist.
-- [ ] `collector.rs`: `CollectorConfig`, `CollectorHandle`, `spawn_collector`, a
+- [x] `collector.rs`: `CollectorConfig`, `CollectorHandle`, `spawn_collector`, a
       static-info cache keyed by `ProcessKey`, `dead_keys`, global history rings (§3.4).
-- [ ] `mock.rs`: `MockProbe`, which implements `PlatformProbe` (§3.4.3).
-- [ ] `lib.rs` re-exports the full contract surface from the protocol §3.
-- [ ] `cargo run -p sysmon-core --example mock_stream --features mock-telemetry`
+- [x] `mock.rs`: `MockProbe`, which implements `PlatformProbe` (§3.4.3).
+- [x] `lib.rs` re-exports the full contract surface from the protocol §3.
+- [x] `cargo run -p sysmon-core --example mock_stream --features mock-telemetry`
       prints frames of 800 processes.
-- [ ] All checks in §0.2 pass.
+- [x] All checks in §0.2 pass.
 
 ### 2.4 `docs/sync-status`
-- [ ] `SYNC_STATUS.md`: ownership table, contract version, the worktree recipe,
+- [x] `SYNC_STATUS.md`: ownership table, contract version, the worktree recipe,
       `SCHEMA_PROPOSAL` template, open proposals.
-- [ ] Tick this checklist.
+- [x] Tick this checklist.
 
 ---
 

@@ -8,4 +8,4 @@ license.workspace = true
 sysmon-core.workspace = true
 
 [features]
-mock-telemetry = []
+mock-telemetry = ["sysmon-core/mock-telemetry"]

@@ -12,7 +12,9 @@ pub mod rates;
 #[cfg(feature = "mock-telemetry")]
 mod mock;
 
-pub use collector::{spawn_collector, CollectorConfig, CollectorHandle};
+pub use collector::{
+    spawn_collector, CollectorConfig, CollectorHandle, CollectorHistory, ProcessHistory,
+};
 pub use model::{
     MetricRingBuffer, Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo,
     SystemMetrics, SystemSnapshot, TelemetryCapabilities,

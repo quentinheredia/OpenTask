@@ -25,7 +25,7 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | not started (A1 `feat/rate-tracker` is first) | — |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1 `feat/top-process-history` | `v0.03-rate-tracker` |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | not started (B0 `feat/tauri-shell` is first) | — |
 
 ### Worktree recipe
@@ -112,7 +112,18 @@ Template: append below, and never edit someone else's proposal except its
 
 ## Additive changes (announced, not proposed)
 
-None yet.
+- **Agent A, `v0.03-rate-tracker`:** new public module `sysmon_core::rates`
+  (`RateTracker`, `RawCounters`, `Rates`). It is used by probes only; nothing
+  for Agent B to do.
+- **Agent A, `feat/top-process-history`:**
+  - `CollectorHistory` gains `top_processes: Vec<ProcessHistory>`: the 8
+    busiest processes in the latest frame, busiest first.
+  - New `CollectorHandle::process_history(key) -> Option<ProcessHistory>`.
+  - `ProcessHistory { key, cpu_percent, rss_mib }` holds two
+    `MetricRingBuffer<120>`s, and `TOP_PROCESSES = 8`.
+  - A process's rings start when it is first seen. Until SCHEMA_PROPOSAL-1
+    lands, unfilled slots read `0.0`.
+  - For B4: sparklines and the scrubber can now draw per-process series.
 
 ---
 

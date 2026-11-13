@@ -114,10 +114,12 @@ fn a_killed_process_is_reported_dead_and_disappears() {
     collector
         .blocking_dispatch_action(victim.pid, ProcessAction::ForceKill)
         .expect("mock accepts kill");
-    let mut rx = collector.subscribe();
-    let frame = next_frame(&mut rx);
+    // Frames already queued predate the kill; the dead key is in exactly one frame.
+    let frame = (0..8)
+        .map(|_| next_frame(&mut rx))
+        .find(|f| f.dead_keys.contains(&victim))
+        .expect("the killed key is reported dead");
 
-    assert!(frame.dead_keys.contains(&victim));
     assert!(delta_for(&frame, victim.pid).is_none());
 }
 

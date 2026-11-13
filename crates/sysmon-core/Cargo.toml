@@ -55,3 +55,11 @@ etw = ["dep:ferrisetw"]
 gpu = ["dep:nvml-wrapper"]
 # Synthetic 800-process telemetry so the UI can be built without real probes.
 mock-telemetry = []
+
+[[test]]
+name = "mock_telemetry"
+required-features = ["mock-telemetry"]
+
+[[example]]
+name = "mock_stream"
+required-features = ["mock-telemetry"]

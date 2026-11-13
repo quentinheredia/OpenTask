@@ -1,0 +1,271 @@
+//! The collector: one thread that polls a probe every tick, fetches static
+//! process info once per `ProcessKey`, and broadcasts `SystemSnapshot` frames.
+//!
+//! Public API is part of the locked contract (Implementation_phase0.md §3.4.1).
+
+use std::mem;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, Result};
+use rustc_hash::{FxHashMap, FxHashSet};
+use tokio::sync::{broadcast, oneshot};
+
+use crate::model::{
+    MetricRingBuffer, Pid, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
+    SystemSnapshot,
+};
+use crate::platform::{PlatformProbe, ProcessAction};
+
+/// Samples kept per time series: 60 seconds at the default 500 ms tick.
+pub const HISTORY_LEN: usize = 120;
+
+#[derive(Debug, Clone)]
+pub struct CollectorConfig {
+    /// Time between frames. The default, 500 ms, makes `HISTORY_LEN` samples 60 s.
+    pub tick_interval: Duration,
+    /// Frames buffered per subscriber before a slow one starts missing frames.
+    pub channel_capacity: usize,
+}
+
+impl Default for CollectorConfig {
+    fn default() -> Self {
+        Self {
+            tick_interval: Duration::from_millis(500),
+            channel_capacity: 16,
+        }
+    }
+}
+
+/// Global time series for the 60-second scrubber, oldest first via
+/// `MetricRingBuffer::iter_chronological`.
+#[derive(Debug, Clone, Default)]
+pub struct CollectorHistory {
+    pub cpu_total_percent: MetricRingBuffer<HISTORY_LEN>,
+    pub mem_used_percent: MetricRingBuffer<HISTORY_LEN>,
+}
+
+type StaticCatalog = FxHashMap<ProcessKey, Arc<StaticProcessInfo>>;
+
+#[derive(Default)]
+struct Shared {
+    catalog: Mutex<StaticCatalog>,
+    history: Mutex<CollectorHistory>,
+}
+
+struct ActionRequest {
+    pid: Pid,
+    action: ProcessAction,
+    reply: oneshot::Sender<Result<()>>,
+}
+
+/// Cheap to clone. The collector thread stops once every handle is dropped.
+#[derive(Clone)]
+pub struct CollectorHandle {
+    frames: broadcast::Sender<Arc<SystemSnapshot>>,
+    actions: mpsc::Sender<ActionRequest>,
+    shared: Arc<Shared>,
+}
+
+impl CollectorHandle {
+    /// A receiver for every frame produced from now on. Call this before
+    /// `static_catalog`, so no process falls between the two.
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<SystemSnapshot>> {
+        self.frames.subscribe()
+    }
+
+    /// Static info for every process the collector currently knows about.
+    pub fn static_catalog(&self) -> Vec<Arc<StaticProcessInfo>> {
+        lock(&self.shared.catalog).values().cloned().collect()
+    }
+
+    pub fn history(&self) -> CollectorHistory {
+        lock(&self.shared.history).clone()
+    }
+
+    /// Runs `action` on the collector thread and resolves with the probe's result.
+    pub async fn dispatch_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
+        self.send_action(pid, action)?
+            .await
+            .map_err(|_| collector_stopped())?
+    }
+
+    /// `dispatch_action` for callers outside an async runtime. Panics if
+    /// called from inside one (tokio's `blocking_recv` rule).
+    pub fn blocking_dispatch_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
+        self.send_action(pid, action)?
+            .blocking_recv()
+            .map_err(|_| collector_stopped())?
+    }
+
+    fn send_action(
+        &self,
+        pid: Pid,
+        action: ProcessAction,
+    ) -> Result<oneshot::Receiver<Result<()>>> {
+        let (reply, response) = oneshot::channel();
+        self.actions
+            .send(ActionRequest { pid, action, reply })
+            .map_err(|_| collector_stopped())?;
+        Ok(response)
+    }
+}
+
+fn collector_stopped() -> anyhow::Error {
+    anyhow!("the collector thread has stopped")
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Starts the collector thread. With the `mock-telemetry` feature it streams
+/// the synthetic 800-process mock; otherwise it uses the host's native probe.
+pub fn spawn_collector(config: CollectorConfig) -> CollectorHandle {
+    let (frames, _) = broadcast::channel(config.channel_capacity.max(1));
+    let (actions, action_rx) = mpsc::channel();
+    let shared = Arc::new(Shared::default());
+
+    let handle = CollectorHandle {
+        frames: frames.clone(),
+        actions,
+        shared: Arc::clone(&shared),
+    };
+    thread::Builder::new()
+        .name("sysmon-collector".into())
+        .spawn(move || match create_probe() {
+            Ok(probe) => Collector::new(probe, frames, shared).run(config.tick_interval, action_rx),
+            Err(err) => tracing::error!("no telemetry probe could be created: {err:#}"),
+        })
+        .expect("the OS can spawn the collector thread");
+    handle
+}
+
+#[cfg(feature = "mock-telemetry")]
+fn create_probe() -> Result<Box<dyn PlatformProbe>> {
+    Ok(Box::new(crate::mock::MockProbe::new()))
+}
+
+#[cfg(not(feature = "mock-telemetry"))]
+fn create_probe() -> Result<Box<dyn PlatformProbe>> {
+    Ok(Box::new(crate::platform::create_native_probe()?))
+}
+
+struct Collector {
+    probe: Box<dyn PlatformProbe>,
+    frames: broadcast::Sender<Arc<SystemSnapshot>>,
+    shared: Arc<Shared>,
+    system: SystemMetrics,
+    deltas: Vec<ProcessDelta>,
+    live: FxHashSet<ProcessKey>,
+    previously_live: FxHashSet<ProcessKey>,
+}
+
+impl Collector {
+    fn new(
+        probe: Box<dyn PlatformProbe>,
+        frames: broadcast::Sender<Arc<SystemSnapshot>>,
+        shared: Arc<Shared>,
+    ) -> Self {
+        Self {
+            probe,
+            frames,
+            shared,
+            system: SystemMetrics::default(),
+            deltas: Vec::new(),
+            live: FxHashSet::default(),
+            previously_live: FxHashSet::default(),
+        }
+    }
+
+    /// Ticks every `interval`, running actions as they arrive in between.
+    fn run(mut self, interval: Duration, actions: mpsc::Receiver<ActionRequest>) {
+        let mut next_tick = Instant::now() + interval;
+        loop {
+            let wait = next_tick.saturating_duration_since(Instant::now());
+            match actions.recv_timeout(wait) {
+                Ok(request) => {
+                    let result = self.probe.execute_action(request.pid, request.action);
+                    let _ = request.reply.send(result);
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    match self.tick() {
+                        // No subscribers is not an error: frames are simply dropped.
+                        Ok(frame) => drop(self.frames.send(Arc::new(frame))),
+                        Err(err) => tracing::warn!("telemetry tick skipped: {err:#}"),
+                    }
+                    next_tick += interval;
+                    let now = Instant::now();
+                    if next_tick < now {
+                        next_tick = now + interval;
+                    }
+                }
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    }
+
+    fn tick(&mut self) -> Result<SystemSnapshot> {
+        self.deltas.clear();
+        self.probe
+            .poll_fast_metrics(&mut self.system, &mut self.deltas)?;
+
+        let mut new_static_procs = Vec::new();
+        let mut catalog = lock(&self.shared.catalog);
+        self.live.clear();
+        for delta in &self.deltas {
+            self.live.insert(delta.key);
+            if catalog.contains_key(&delta.key) {
+                continue;
+            }
+            match self.probe.fetch_static_process_info(delta.key) {
+                Ok(info) => {
+                    let info = Arc::new(info);
+                    catalog.insert(delta.key, Arc::clone(&info));
+                    new_static_procs.push(info);
+                }
+                // Usually a process that exited between the two calls; retried next tick.
+                Err(err) => tracing::debug!("static info for pid {}: {err:#}", delta.key.pid),
+            }
+        }
+
+        let mut dead_keys: Vec<ProcessKey> = self
+            .previously_live
+            .difference(&self.live)
+            .copied()
+            .collect();
+        dead_keys.sort_unstable_by_key(|key| (key.pid, key.start_time_ticks));
+        for key in &dead_keys {
+            catalog.remove(key);
+        }
+        drop(catalog);
+        mem::swap(&mut self.live, &mut self.previously_live);
+
+        self.record_history();
+
+        Ok(SystemSnapshot {
+            capabilities: self.probe.capabilities(),
+            system: self.system.clone(),
+            processes: self.deltas.clone(),
+            new_static_procs,
+            dead_keys,
+        })
+    }
+
+    fn record_history(&self) {
+        let mem_used_percent = if self.system.mem_total_bytes == 0 {
+            0.0
+        } else {
+            (self.system.mem_used_bytes as f64 / self.system.mem_total_bytes as f64 * 100.0) as f32
+        };
+        let mut history = lock(&self.shared.history);
+        history
+            .cpu_total_percent
+            .push(self.system.cpu_total_percent);
+        history.mem_used_percent.push(mem_used_percent);
+    }
+}

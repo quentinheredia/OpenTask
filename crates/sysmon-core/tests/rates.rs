@@ -35,7 +35,11 @@ fn fifty_ms_of_cpu_in_500_ms_is_ten_percent_of_one_core() {
     let rates = tracker.update(process, counters(1_050 * MS, 0));
     tracker.end_sample();
 
-    assert!((rates.cpu_percent - 10.0).abs() < 1e-4, "{}", rates.cpu_percent);
+    assert!(
+        (rates.cpu_percent - 10.0).abs() < 1e-4,
+        "{}",
+        rates.cpu_percent
+    );
 }
 
 #[test]

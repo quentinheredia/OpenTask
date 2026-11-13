@@ -3435,6 +3435,7 @@ version = "0.1.0"
 dependencies = [
  "sysmon-core",
  "tauri",
+ "tauri-build",
 ]
 
 [[package]]

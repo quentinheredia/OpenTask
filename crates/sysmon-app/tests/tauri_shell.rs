@@ -11,13 +11,19 @@ fn get_capabilities_command_returns_telemetry_capabilities() {
         .build()
         .expect("mock webview window should build");
 
+    let local_url = if cfg!(any(windows, target_os = "android")) {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    };
+
     let response = tauri::test::get_ipc_response(
         &webview,
         tauri::webview::InvokeRequest {
             cmd: "get_capabilities".into(),
             callback: tauri::ipc::CallbackFn(0),
             error: tauri::ipc::CallbackFn(1),
-            url: "http://tauri.localhost".parse().expect("valid url"),
+            url: local_url.parse().expect("valid local tauri url"),
             body: tauri::ipc::InvokeBody::default(),
             headers: Default::default(),
             invoke_key: tauri::test::INVOKE_KEY.to_string(),
@@ -36,4 +42,3 @@ fn get_capabilities_command_returns_telemetry_capabilities() {
             | PrivilegeMode::AndroidShizukuOrAdb
     ));
 }
-

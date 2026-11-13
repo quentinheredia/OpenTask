@@ -4,14 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# Placeholder until Phase 1, task B0 turns this crate into a Tauri v2 app.
-# tauri-build needs tauri.conf.json, icons and a frontend dist, all Agent B's.
-
 [lib]
 name = "sysmon_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+mock-telemetry = ["sysmon-core/mock-telemetry"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build.workspace = true
 
 [dependencies]
 sysmon-core.workspace = true
-
-[dev-dependencies]
 tauri.workspace = true

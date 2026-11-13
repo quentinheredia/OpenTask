@@ -25,7 +25,7 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A4 `feat/android-activity-manager` next | `feat/android-helper-protocol` (tag in `git tag`) |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A3 Windows (draft, blocked: no MSVC to run tests) | `feat/android-activity-manager` (tag in `git tag`) |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | not started (B0 `feat/tauri-shell` is first) | — |
 
 ### Worktree recipe

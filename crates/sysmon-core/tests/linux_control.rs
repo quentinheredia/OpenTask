@@ -10,7 +10,10 @@ use sysmon_core::platform::{PlatformProbe, ProcessAction};
 use sysmon_core::SystemMetrics;
 
 fn sleeper() -> Child {
-    Command::new("sleep").arg("30").spawn().expect("sleep is installed")
+    Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .expect("sleep is installed")
 }
 
 /// The child's state as the probe reports it, once it equals `want` (or after 2 s).
@@ -38,10 +41,14 @@ fn suspend_stops_the_process_and_resume_restarts_it() {
     let mut probe = LinuxProbe::new().unwrap();
     assert!(probe.capabilities().can_suspend_resume);
 
-    probe.execute_action(child.id(), ProcessAction::Suspend).unwrap();
+    probe
+        .execute_action(child.id(), ProcessAction::Suspend)
+        .unwrap();
     assert_eq!(state_becomes(&mut probe, child.id(), 'T'), 'T');
 
-    probe.execute_action(child.id(), ProcessAction::Resume).unwrap();
+    probe
+        .execute_action(child.id(), ProcessAction::Resume)
+        .unwrap();
     assert_eq!(state_becomes(&mut probe, child.id(), 'S'), 'S');
 
     child.kill().unwrap();
@@ -53,11 +60,15 @@ fn terminate_sends_sigterm_and_force_kill_sends_sigkill() {
     let probe = LinuxProbe::new().unwrap();
 
     let mut polite = sleeper();
-    probe.execute_action(polite.id(), ProcessAction::Terminate).unwrap();
+    probe
+        .execute_action(polite.id(), ProcessAction::Terminate)
+        .unwrap();
     assert_eq!(polite.wait().unwrap().signal(), Some(15));
 
     let mut forced = sleeper();
-    probe.execute_action(forced.id(), ProcessAction::ForceKill).unwrap();
+    probe
+        .execute_action(forced.id(), ProcessAction::ForceKill)
+        .unwrap();
     assert_eq!(forced.wait().unwrap().signal(), Some(9));
 }
 
@@ -67,7 +78,9 @@ fn set_priority_renices_the_process() {
     let probe = LinuxProbe::new().unwrap();
     let pid = rustix::process::Pid::from_raw(child.id() as i32);
 
-    probe.execute_action(child.id(), ProcessAction::SetPriority(10)).unwrap();
+    probe
+        .execute_action(child.id(), ProcessAction::SetPriority(10))
+        .unwrap();
     assert_eq!(rustix::process::getpriority_process(pid).unwrap(), 10);
 
     child.kill().unwrap();

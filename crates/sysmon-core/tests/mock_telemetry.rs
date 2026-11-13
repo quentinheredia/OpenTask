@@ -157,3 +157,47 @@ fn history_records_the_global_cpu_of_each_frame() {
         assert!(ring.contains(&total), "{total} missing from the CPU ring");
     }
 }
+
+#[test]
+fn history_holds_the_eight_busiest_processes_busiest_first() {
+    // Slow ticks so history() is read before the next frame lands.
+    let collector = spawn_collector(CollectorConfig {
+        tick_interval: Duration::from_millis(300),
+        channel_capacity: 4,
+    });
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+    let history = collector.history();
+
+    let mut by_cpu = frame.processes.clone();
+    by_cpu.sort_by(|a, b| b.cpu_usage_percent.total_cmp(&a.cpu_usage_percent));
+    let expected: Vec<ProcessKey> = by_cpu.iter().take(8).map(|d| d.key).collect();
+    let actual: Vec<ProcessKey> = history.top_processes.iter().map(|p| p.key).collect();
+    assert_eq!(actual, expected);
+    assert_eq!(
+        history.top_processes[0].cpu_percent.latest(),
+        by_cpu[0].cpu_usage_percent
+    );
+}
+
+#[test]
+fn any_live_process_has_a_cpu_history() {
+    let collector = spawn_collector(CollectorConfig {
+        tick_interval: Duration::from_millis(300),
+        channel_capacity: 4,
+    });
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+    let quiet = frame.processes[500];
+
+    let history = collector
+        .process_history(quiet.key)
+        .expect("every live process has a ring");
+    assert_eq!(history.cpu_percent.latest(), quiet.cpu_usage_percent);
+    assert!(collector
+        .process_history(ProcessKey {
+            pid: 1,
+            start_time_ticks: 1
+        })
+        .is_none());
+}

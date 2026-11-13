@@ -22,6 +22,8 @@ use crate::platform::{PlatformProbe, ProcessAction};
 /// Samples kept per time series: 60 seconds at the default 500 ms tick.
 pub const HISTORY_LEN: usize = 120;
 
+const MIB: f64 = (1u64 << 20) as f64;
+
 #[derive(Debug, Clone)]
 pub struct CollectorConfig {
     /// Time between frames. The default, 500 ms, makes `HISTORY_LEN` samples 60 s.
@@ -39,20 +41,51 @@ impl Default for CollectorConfig {
     }
 }
 
-/// Global time series for the 60-second scrubber, oldest first via
+/// Processes in `CollectorHistory::top_processes`.
+pub const TOP_PROCESSES: usize = 8;
+
+/// Time series for the 60-second scrubber, oldest first via
 /// `MetricRingBuffer::iter_chronological`.
 #[derive(Debug, Clone, Default)]
 pub struct CollectorHistory {
     pub cpu_total_percent: MetricRingBuffer<HISTORY_LEN>,
     pub mem_used_percent: MetricRingBuffer<HISTORY_LEN>,
+    /// The `TOP_PROCESSES` processes with the highest CPU in the latest
+    /// frame, busiest first (ties: lower PID first).
+    pub top_processes: Vec<ProcessHistory>,
+}
+
+/// One process's time series. A ring starts when the process is first seen.
+#[derive(Debug, Clone)]
+pub struct ProcessHistory {
+    pub key: ProcessKey,
+    pub cpu_percent: MetricRingBuffer<HISTORY_LEN>,
+    pub rss_mib: MetricRingBuffer<HISTORY_LEN>,
+}
+
+impl ProcessHistory {
+    fn new(key: ProcessKey) -> Self {
+        Self {
+            key,
+            cpu_percent: MetricRingBuffer::default(),
+            rss_mib: MetricRingBuffer::default(),
+        }
+    }
 }
 
 type StaticCatalog = FxHashMap<ProcessKey, Arc<StaticProcessInfo>>;
 
 #[derive(Default)]
+struct Histories {
+    cpu_total_percent: MetricRingBuffer<HISTORY_LEN>,
+    mem_used_percent: MetricRingBuffer<HISTORY_LEN>,
+    processes: FxHashMap<ProcessKey, ProcessHistory>,
+}
+
+#[derive(Default)]
 struct Shared {
     catalog: Mutex<StaticCatalog>,
-    history: Mutex<CollectorHistory>,
+    histories: Mutex<Histories>,
 }
 
 struct ActionRequest {
@@ -82,7 +115,24 @@ impl CollectorHandle {
     }
 
     pub fn history(&self) -> CollectorHistory {
-        lock(&self.shared.history).clone()
+        let histories = lock(&self.shared.histories);
+        let mut busiest: Vec<&ProcessHistory> = histories.processes.values().collect();
+        busiest.sort_unstable_by(|a, b| {
+            b.cpu_percent
+                .latest()
+                .total_cmp(&a.cpu_percent.latest())
+                .then(a.key.pid.cmp(&b.key.pid))
+        });
+        CollectorHistory {
+            cpu_total_percent: histories.cpu_total_percent.clone(),
+            mem_used_percent: histories.mem_used_percent.clone(),
+            top_processes: busiest.into_iter().take(TOP_PROCESSES).cloned().collect(),
+        }
+    }
+
+    /// The time series of one live process, or `None` once it has exited.
+    pub fn process_history(&self, key: ProcessKey) -> Option<ProcessHistory> {
+        lock(&self.shared.histories).processes.get(&key).cloned()
     }
 
     /// Runs `action` on the collector thread and resolves with the probe's result.
@@ -245,7 +295,7 @@ impl Collector {
         drop(catalog);
         mem::swap(&mut self.live, &mut self.previously_live);
 
-        self.record_history();
+        self.record_history(&dead_keys);
 
         Ok(SystemSnapshot {
             capabilities: self.probe.capabilities(),
@@ -256,16 +306,28 @@ impl Collector {
         })
     }
 
-    fn record_history(&self) {
+    fn record_history(&self, dead_keys: &[ProcessKey]) {
         let mem_used_percent = if self.system.mem_total_bytes == 0 {
             0.0
         } else {
             (self.system.mem_used_bytes as f64 / self.system.mem_total_bytes as f64 * 100.0) as f32
         };
-        let mut history = lock(&self.shared.history);
-        history
+        let mut histories = lock(&self.shared.histories);
+        histories
             .cpu_total_percent
             .push(self.system.cpu_total_percent);
-        history.mem_used_percent.push(mem_used_percent);
+        histories.mem_used_percent.push(mem_used_percent);
+
+        for key in dead_keys {
+            histories.processes.remove(key);
+        }
+        for delta in &self.deltas {
+            let process = histories
+                .processes
+                .entry(delta.key)
+                .or_insert_with(|| ProcessHistory::new(delta.key));
+            process.cpu_percent.push(delta.cpu_usage_percent);
+            process.rss_mib.push((delta.rss_bytes as f64 / MIB) as f32);
+        }
     }
 }

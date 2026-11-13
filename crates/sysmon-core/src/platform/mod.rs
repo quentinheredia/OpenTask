@@ -5,6 +5,8 @@ use crate::model::{
 };
 use anyhow::Result;
 
+pub mod procfs;
+
 #[derive(Debug, Clone, Copy)]
 pub enum ProcessAction {
     Suspend,

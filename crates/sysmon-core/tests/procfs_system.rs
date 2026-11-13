@@ -2,8 +2,7 @@
 //! Fixtures, so this runs on any host.
 
 use sysmon_core::platform::procfs::{
-    cpu_percent, parse_meminfo, parse_proc_stat, parse_thermal_millidegrees, parse_uptime,
-    CpuTimes,
+    cpu_percent, parse_meminfo, parse_proc_stat, parse_thermal_millidegrees, parse_uptime, CpuTimes,
 };
 
 const PROC_STAT: &[u8] = b"cpu  10132153 290696 3084719 46828483 16683 0 25195 0 175628 0
@@ -67,7 +66,11 @@ fn cpu_percent_is_busy_time_over_total_time() {
     };
     // 50 busy of 100 elapsed ticks.
     assert_eq!(cpu_percent(&before, &after), 50.0);
-    assert_eq!(cpu_percent(&after, &after), 0.0, "no elapsed time, no usage");
+    assert_eq!(
+        cpu_percent(&after, &after),
+        0.0,
+        "no elapsed time, no usage"
+    );
 }
 
 #[test]

@@ -49,7 +49,11 @@ fn pid_io_reads_storage_bytes_not_cached_chars() {
 #[test]
 fn kernel_states_map_onto_the_model_four() {
     assert_eq!(normalize_state(b'R'), b'R');
-    assert_eq!(normalize_state(b'D'), b'S', "uninterruptible sleep is asleep");
+    assert_eq!(
+        normalize_state(b'D'),
+        b'S',
+        "uninterruptible sleep is asleep"
+    );
     assert_eq!(normalize_state(b'I'), b'S', "idle kernel thread is asleep");
     assert_eq!(normalize_state(b't'), b'T', "traced is stopped");
     assert_eq!(normalize_state(b'X'), b'Z');

@@ -67,3 +67,13 @@ fn linux_probe_fast_path_allocates_nothing_once_warm() {
     let mut probe = sysmon_core::platform::linux::LinuxProbe::new().unwrap();
     assert_eq!(allocations_in_ten_warm_polls(&mut probe), 0);
 }
+
+#[test]
+fn the_counter_sees_an_allocation() {
+    let before = ALLOCATIONS.load(Ordering::Relaxed);
+    COUNTING.with(|c| c.set(true));
+    let boxed = std::hint::black_box(Box::new(42u64));
+    COUNTING.with(|c| c.set(false));
+    drop(boxed);
+    assert!(ALLOCATIONS.load(Ordering::Relaxed) - before >= 1);
+}

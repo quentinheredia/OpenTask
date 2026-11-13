@@ -312,3 +312,101 @@ pub fn parse_status_cap_eff(buf: &[u8]) -> Option<u64> {
             .and_then(|hex| u64::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
     })
 }
+
+/// The real uid (first `Uid:` value) from `/proc/[pid]/status`.
+pub fn parse_status_uid(buf: &[u8]) -> Option<u32> {
+    lines(buf).find_map(|line| {
+        let mut parts = fields(line);
+        (parts.next()? == b"Uid:")
+            .then(|| parts.next().and_then(parse_u64))
+            .flatten()
+            .map(|uid| uid as u32)
+    })
+}
+
+// ------------------------------------------------------------- cold path only
+//
+// The functions below allocate. They run once per new process, never per tick.
+
+/// The user name for `uid` in an `/etc/passwd` file.
+pub fn parse_passwd_name(passwd: &[u8], uid: u32) -> Option<&[u8]> {
+    lines(passwd)
+        .filter(|line| !line.starts_with(b"#"))
+        .find_map(|line| {
+            let mut parts = line.split(|&b| b == b':');
+            let name = parts.next()?;
+            let uid_field = parts.nth(1)?;
+            (parse_u64(uid_field)? == u64::from(uid)).then_some(name)
+        })
+}
+
+/// `/proc/[pid]/cmdline` (NUL-separated arguments) joined by spaces.
+/// Kernel threads have an empty cmdline.
+pub fn cmdline_to_string(buf: &[u8]) -> String {
+    let end = buf.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1);
+    let joined: Vec<u8> = buf[..end]
+        .iter()
+        .map(|&b| if b == 0 { b' ' } else { b })
+        .collect();
+    String::from_utf8_lossy(&joined).into_owned()
+}
+
+/// The container or service a process belongs to, from `/proc/[pid]/cgroup`:
+/// `docker/<12-hex>`, `podman/<id>`, `containerd/<id>`, `crio/<id>`, or a
+/// systemd `<unit>.service`. `None` for login sessions and the root cgroup.
+pub fn cgroup_group(buf: &[u8]) -> Option<String> {
+    // "hierarchy:controllers:path". cgroup v2's unified line has no controllers.
+    let paths = || {
+        lines(buf).filter_map(|line| {
+            let mut parts = line.splitn(3, |&b| b == b':');
+            let _hierarchy = parts.next()?;
+            let controllers = parts.next()?;
+            Some((controllers.is_empty(), parts.next()?))
+        })
+    };
+    let path = paths()
+        .find(|&(unified, _)| unified)
+        .or_else(|| paths().next())?
+        .1;
+
+    let components: Vec<&[u8]> = path
+        .split(|&b| b == b'/')
+        .filter(|c| !c.is_empty())
+        .collect();
+    for (index, component) in components.iter().enumerate().rev() {
+        if let Some(group) = container_scope(component) {
+            return Some(group);
+        }
+        let parent = index.checked_sub(1).map(|i| components[i]);
+        if parent == Some(b"docker".as_slice()) && is_container_id(component) {
+            return Some(format!("docker/{}", short_id(component)));
+        }
+        if component.ends_with(b".service") {
+            return Some(String::from_utf8_lossy(component).into_owned());
+        }
+    }
+    None
+}
+
+/// `docker-<id>.scope`, `libpod-<id>.scope`, `cri-containerd-<id>.scope`, `crio-<id>.scope`.
+fn container_scope(component: &[u8]) -> Option<String> {
+    const RUNTIMES: [(&[u8], &str); 4] = [
+        (b"docker-", "docker"),
+        (b"libpod-", "podman"),
+        (b"cri-containerd-", "containerd"),
+        (b"crio-", "crio"),
+    ];
+    let scope = component.strip_suffix(b".scope")?;
+    RUNTIMES.iter().find_map(|(prefix, runtime)| {
+        let id = scope.strip_prefix(*prefix)?;
+        is_container_id(id).then(|| format!("{runtime}/{}", short_id(id)))
+    })
+}
+
+fn is_container_id(id: &[u8]) -> bool {
+    id.len() == 64 && id.iter().all(u8::is_ascii_hexdigit)
+}
+
+fn short_id(id: &[u8]) -> &str {
+    std::str::from_utf8(&id[..12]).expect("checked hex digits")
+}

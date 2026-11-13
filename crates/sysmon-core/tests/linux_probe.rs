@@ -87,8 +87,14 @@ fn static_info_of_the_test_process_is_complete() {
 
     let exe = std::env::current_exe().unwrap();
     assert_eq!(info.exe_path, exe.to_string_lossy());
-    assert!(info.cmdline.starts_with(exe.to_str().unwrap()) || info.cmdline.contains("linux_probe"));
-    assert!(info.name.starts_with("linux_probe"), "comm was {:?}", info.name);
+    assert!(
+        info.cmdline.starts_with(exe.to_str().unwrap()) || info.cmdline.contains("linux_probe")
+    );
+    assert!(
+        info.name.starts_with("linux_probe"),
+        "comm was {:?}",
+        info.name
+    );
     assert_eq!(info.parent_pid, std::os::unix::process::parent_id());
     assert!(!info.user.is_empty());
     if rustix::process::getuid().is_root() {

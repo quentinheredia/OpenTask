@@ -12,6 +12,7 @@ use std::os::fd::{AsFd, OwnedFd};
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
+use rustc_hash::FxHashMap;
 use rustix::fs::{openat, Mode, OFlags, RawDir, SeekFrom, CWD};
 
 use super::procfs::{
@@ -47,6 +48,7 @@ pub struct LinuxProbe {
     nanos_per_tick: u64,
     page_size: u64,
     capabilities: TelemetryCapabilities,
+    users: FxHashMap<u32, String>,
 }
 
 impl LinuxProbe {
@@ -71,6 +73,7 @@ impl LinuxProbe {
             nanos_per_tick: 1_000_000_000 / rustix::param::clock_ticks_per_second().max(1),
             page_size: rustix::param::page_size() as u64,
             capabilities: detect_capabilities(),
+            users: FxHashMap::default(),
         };
         // Baseline, so the first poll's CPU % covers the time since `new`, not since boot.
         let len = read_file(&probe.proc_dir, c"stat", &mut probe.system_buf)?;
@@ -80,6 +83,23 @@ impl LinuxProbe {
             &mut probe.cores_before,
         )?;
         Ok(probe)
+    }
+
+    /// The name for `uid` from `/etc/passwd`, or the number if it has none.
+    /// Cached: `/etc/passwd` is read once per unknown uid.
+    fn user_name(&mut self, uid: u32) -> String {
+        self.users
+            .entry(uid)
+            .or_insert_with(|| {
+                std::fs::read("/etc/passwd")
+                    .ok()
+                    .and_then(|passwd| {
+                        procfs::parse_passwd_name(&passwd, uid)
+                            .map(|name| String::from_utf8_lossy(name).into_owned())
+                    })
+                    .unwrap_or_else(|| uid.to_string())
+            })
+            .clone()
     }
 
     fn poll_system(&mut self, system: &mut SystemMetrics) -> Result<()> {
@@ -181,15 +201,43 @@ impl PlatformProbe for LinuxProbe {
         let name = procfs::pid_stat_comm(stat_bytes)
             .map(|comm| String::from_utf8_lossy(comm).into_owned())
             .unwrap_or_default();
+
+        // Cold path: these allocate, once per process.
+        let cmdline = read_file(
+            &self.proc_dir,
+            path.of(key.pid, b"cmdline"),
+            &mut self.system_buf,
+        )
+        .map(|len| procfs::cmdline_to_string(&self.system_buf[..len]))
+        .unwrap_or_default();
+        let group_or_container = read_file(
+            &self.proc_dir,
+            path.of(key.pid, b"cgroup"),
+            &mut self.system_buf,
+        )
+        .ok()
+        .and_then(|len| procfs::cgroup_group(&self.system_buf[..len]));
+        // Another user's exe link is unreadable without privileges: left empty.
+        let exe_path = rustix::fs::readlinkat(&self.proc_dir, path.of(key.pid, b"exe"), Vec::new())
+            .map(|target| String::from_utf8_lossy(target.as_bytes()).into_owned())
+            .unwrap_or_default();
+        let uid = read_file(
+            &self.proc_dir,
+            path.of(key.pid, b"status"),
+            &mut self.system_buf,
+        )
+        .ok()
+        .and_then(|len| procfs::parse_status_uid(&self.system_buf[..len]));
+        let user = uid.map(|uid| self.user_name(uid)).unwrap_or_default();
+
         Ok(StaticProcessInfo {
             key,
             parent_pid: stat.ppid,
             name,
-            // Filled by feat/linux-process-details.
-            exe_path: String::new(),
-            cmdline: String::new(),
-            user: String::new(),
-            group_or_container: None,
+            exe_path,
+            cmdline,
+            user,
+            group_or_container,
         })
     }
 

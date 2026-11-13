@@ -48,7 +48,10 @@ fn a_systemd_service_is_its_unit_name() {
 
 #[test]
 fn a_login_session_or_the_root_cgroup_has_no_group() {
-    assert_eq!(group("0::/user.slice/user-1000.slice/session-3.scope\n"), None);
+    assert_eq!(
+        group("0::/user.slice/user-1000.slice/session-3.scope\n"),
+        None
+    );
     assert_eq!(group("0::/\n"), None);
 }
 
@@ -60,7 +63,8 @@ fn cgroup_v1_lines_are_read_when_there_is_no_unified_line() {
 
 #[test]
 fn status_uid_is_the_real_uid() {
-    let status = b"Name:\tbash\nPPid:\t1\nUid:\t1000\t1001\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\n";
+    let status =
+        b"Name:\tbash\nPPid:\t1\nUid:\t1000\t1001\t1000\t1000\nGid:\t1000\t1000\t1000\t1000\n";
     assert_eq!(parse_status_uid(status), Some(1000));
 }
 
@@ -74,6 +78,9 @@ fn passwd_maps_a_uid_to_its_name() {
 
 #[test]
 fn cmdline_arguments_are_joined_by_spaces() {
-    assert_eq!(cmdline_to_string(b"/usr/bin/python3\0-m\0http.server\0"), "/usr/bin/python3 -m http.server");
+    assert_eq!(
+        cmdline_to_string(b"/usr/bin/python3\0-m\0http.server\0"),
+        "/usr/bin/python3 -m http.server"
+    );
     assert_eq!(cmdline_to_string(b""), "", "kernel threads have no cmdline");
 }

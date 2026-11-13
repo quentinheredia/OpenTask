@@ -1,0 +1,193 @@
+use ratatui::backend::TestBackend;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::Terminal;
+use sysmon_core::{
+    PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics, SystemSnapshot,
+    TelemetryCapabilities,
+};
+use sysmon_tui::{DashboardApp, SortColumn};
+
+fn make_mock_800_snapshot() -> SystemSnapshot {
+    let mut processes = Vec::with_capacity(800);
+    let mut static_procs = Vec::with_capacity(800);
+
+    for slot in 0..800u32 {
+        let pid = 1000 + slot * 4;
+        let key = ProcessKey {
+            pid,
+            start_time_ticks: 10_000 + u64::from(slot),
+        };
+        let (name, cpu_usage_percent) = if slot == 3 {
+            ("mock-database-003".to_string(), 95.0)
+        } else {
+            (format!("mock-worker-{slot:03}"), (slot % 40) as f32)
+        };
+
+        static_procs.push(StaticProcessInfo {
+            key,
+            parent_pid: 1,
+            name,
+            exe_path: "/usr/bin/mock-svc".to_string(),
+            cmdline: "mock-svc --daemon".to_string(),
+            user: "sysmon".to_string(),
+            group_or_container: Some("mock.service".to_string()),
+        });
+
+        processes.push(ProcessDelta {
+            key,
+            cpu_usage_percent,
+            rss_bytes: 64 * 1024 * 1024 + u64::from(slot) * 1024,
+            virtual_bytes: 128 * 1024 * 1024,
+            disk_read_bps: 4096,
+            disk_write_bps: 1024,
+            net_rx_bps: 2048,
+            net_tx_bps: 512,
+            thread_count: 4,
+            state_code: b'S',
+        });
+    }
+
+    SystemSnapshot {
+        capabilities: TelemetryCapabilities {
+            can_read_all_processes: true,
+            has_per_pid_network: true,
+            has_socket_table: false,
+            can_suspend_resume: true,
+            privilege_mode: PrivilegeMode::StandardUser,
+        },
+        system: SystemMetrics {
+            uptime_secs: 3600,
+            cpu_total_percent: 42.5,
+            cpu_per_core_percent: vec![40.0, 45.0, 38.0, 47.0],
+            mem_total_bytes: 16 * 1024 * 1024 * 1024,
+            mem_used_bytes: 6 * 1024 * 1024 * 1024,
+            mem_available_bytes: 10 * 1024 * 1024 * 1024,
+            swap_total_bytes: 0,
+            swap_used_bytes: 0,
+            temp_celsius: Some(54.0),
+        },
+        processes,
+        new_static_procs: static_procs,
+        dead_keys: Vec::new(),
+    }
+}
+
+fn buffer_lines(backend: &TestBackend) -> Vec<String> {
+    let buf = backend.buffer();
+    (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect()
+}
+
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+#[test]
+fn renders_800_process_mock_frame_with_spike_first_and_right_aligned_numbers() {
+    let snapshot = make_mock_800_snapshot();
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(&snapshot);
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("test terminal builds");
+    terminal
+        .draw(|frame| app.render(frame))
+        .expect("dashboard render succeeds");
+
+    let lines = buffer_lines(terminal.backend());
+    let full_text = lines.join("\n");
+
+    assert!(
+        lines.iter().take(6).any(|l| l.contains("800 processes")),
+        "expected header to contain '800 processes', got:\n{full_text}"
+    );
+
+    let first_data_row = lines
+        .iter()
+        .find(|line| line.contains("mock-database-003"))
+        .expect("expected mock-database-003 to render in top rows");
+    assert!(
+        first_data_row.contains(" 1012") && first_data_row.contains(" 95.0%"),
+        "expected right-aligned PID 1012 and 95.0% in first data row, got: {first_data_row}"
+    );
+    assert!(
+        first_data_row.contains("MiB"),
+        "expected right-aligned MiB memory column in row, got: {first_data_row}"
+    );
+}
+
+#[test]
+fn keyboard_navigation_sort_freeze_thaw_and_kill_confirmation_flow() {
+    let snapshot = make_mock_800_snapshot();
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(&snapshot);
+
+    assert_eq!(app.selected_index(), 0);
+    assert_eq!(app.selected_pid(), Some(1012));
+
+    app.handle_key(key(KeyCode::Char('j')), None);
+    assert_eq!(app.selected_index(), 1);
+
+    app.handle_key(key(KeyCode::Down), None);
+    assert_eq!(app.selected_index(), 2);
+
+    app.handle_key(key(KeyCode::Char('k')), None);
+    assert_eq!(app.selected_index(), 1);
+
+    app.handle_key(key(KeyCode::Up), None);
+    assert_eq!(app.selected_index(), 0);
+
+    assert_eq!(app.sort_column(), SortColumn::Cpu);
+    app.handle_key(key(KeyCode::Char('s')), None);
+    assert_ne!(app.sort_column(), SortColumn::Cpu);
+
+    app.handle_key(key(KeyCode::Char('f')), None);
+    app.handle_key(key(KeyCode::Char('t')), None);
+
+    app.handle_key(key(KeyCode::Char('K')), None);
+    assert!(app.pending_kill().is_some());
+    app.handle_key(key(KeyCode::Char('y')), None);
+    assert!(app.pending_kill().is_none());
+
+    app.handle_key(key(KeyCode::Char('K')), None);
+    assert!(app.pending_kill().is_some());
+    app.handle_key(key(KeyCode::Enter), None);
+    assert!(app.pending_kill().is_none());
+
+    assert!(!app.should_quit());
+    app.handle_key(key(KeyCode::Char('q')), None);
+    assert!(app.should_quit());
+}
+
+#[cfg(feature = "mock-telemetry")]
+#[test]
+fn live_mock_collector_frame_renders_and_dispatches_actions() {
+    let collector = sysmon_core::spawn_collector(sysmon_core::CollectorConfig {
+        tick_interval: std::time::Duration::from_millis(50),
+        channel_capacity: 16,
+    });
+    let mut rx = collector.subscribe();
+    let snapshot = rx.blocking_recv().expect("mock collector emits frame");
+
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(&snapshot);
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("test terminal builds");
+    terminal
+        .draw(|frame| app.render(frame))
+        .expect("live collector frame renders");
+
+    let lines = buffer_lines(terminal.backend());
+    assert!(lines.iter().take(6).any(|l| l.contains("800 processes")));
+    assert!(lines.iter().any(|l| l.contains("mock-database-003") && l.contains("95.0%")));
+
+    app.handle_key(key(KeyCode::Char('f')), Some(&collector));
+    app.handle_key(key(KeyCode::Char('t')), Some(&collector));
+    app.handle_key(key(KeyCode::Char('K')), Some(&collector));
+    app.handle_key(key(KeyCode::Char('y')), Some(&collector));
+}
+

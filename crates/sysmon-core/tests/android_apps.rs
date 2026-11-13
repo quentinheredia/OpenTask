@@ -31,8 +31,12 @@ fn the_package_is_the_group_and_the_process_name_the_name() {
 
 #[test]
 fn without_a_package_list_the_process_name_before_the_colon_is_the_package() {
-    let info = app("com.example.player:media", &[], 10_050).to_static_info(ProcessKey::default(), 0);
-    assert_eq!(info.group_or_container.as_deref(), Some("com.example.player"));
+    let info =
+        app("com.example.player:media", &[], 10_050).to_static_info(ProcessKey::default(), 0);
+    assert_eq!(
+        info.group_or_container.as_deref(),
+        Some("com.example.player")
+    );
 }
 
 #[test]
@@ -41,6 +45,14 @@ fn android_uids_have_android_user_names() {
     assert_eq!(android_user_name(1000), "system");
     assert_eq!(android_user_name(2000), "shell");
     assert_eq!(android_user_name(10_123), "u0_a123");
-    assert_eq!(android_user_name(1_010_123), "u10_a123", "secondary user 10");
-    assert_eq!(android_user_name(1_234), "1234", "other system uids stay numeric");
+    assert_eq!(
+        android_user_name(1_010_123),
+        "u10_a123",
+        "secondary user 10"
+    );
+    assert_eq!(
+        android_user_name(1_234),
+        "1234",
+        "other system uids stay numeric"
+    );
 }

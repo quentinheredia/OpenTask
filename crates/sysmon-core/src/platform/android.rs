@@ -10,9 +10,10 @@
 use std::path::Path;
 use std::time::Instant;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use rustix::fs::CWD;
 
+use super::android_apps::{android_user_name, RunningAppProcess};
 use super::android_sandbox::{SandboxReader, HELPER_SOCKET_NAME};
 use super::helper_protocol::HelperClient;
 use super::procfs::{self, normalize_state, parse_pid_stat};
@@ -128,13 +129,27 @@ impl PlatformProbe for AndroidProbe {
         let name = procfs::pid_stat_comm(stat_bytes)
             .map(|comm| String::from_utf8_lossy(comm).into_owned())
             .unwrap_or_default();
-        let len = read_file(CWD, c"/proc/self/cmdline", &mut self.buf)?;
-        // An app process's cmdline is its package name.
-        let cmdline = procfs::cmdline_to_string(&self.buf[..len]);
         let exe_path = std::fs::read_link("/proc/self/exe")
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let user = rustix::process::getuid().as_raw().to_string();
+
+        // Inside an app, ActivityManager names the process by package.
+        match running_app_processes() {
+            Ok(apps) => {
+                if let Some(app) = apps.iter().find(|app| app.pid == key.pid) {
+                    return Ok(StaticProcessInfo {
+                        exe_path,
+                        ..app.to_static_info(key, parent_pid)
+                    });
+                }
+            }
+            Err(err) => tracing::debug!("ActivityManager unavailable: {err:#}"),
+        }
+
+        let len = read_file(CWD, c"/proc/self/cmdline", &mut self.buf)?;
+        // An app process's cmdline is its package name.
+        let cmdline = procfs::cmdline_to_string(&self.buf[..len]);
+        let user = android_user_name(rustix::process::getuid().as_raw());
         Ok(StaticProcessInfo {
             key,
             parent_pid,
@@ -152,4 +167,83 @@ impl PlatformProbe for AndroidProbe {
             None => bail!("{action:?} on pid {pid} needs the privileged helper (Shizuku or ADB)"),
         }
     }
+}
+
+/// `ActivityManager.getRunningAppProcesses()` through JNI. Fails when there is
+/// no Android app context, as in the helper, which is a plain binary.
+fn running_app_processes() -> Result<Vec<RunningAppProcess>> {
+    use jni::objects::{JObject, JObjectArray};
+    use jni::JavaVM;
+
+    let context = std::panic::catch_unwind(ndk_context::android_context)
+        .map_err(|_| anyhow!("no Android app context (ndk-context is not initialised)"))?;
+    // SAFETY: ndk-context hands out the process's JavaVM and app Context;
+    // both outlive this call, and the Context reference is not deleted here.
+    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) }?;
+    let mut env = vm.attach_current_thread()?;
+    let app = unsafe { JObject::from_raw(context.context().cast()) };
+
+    let service = env.new_string("activity")?;
+    let manager = env
+        .call_method(
+            &app,
+            "getSystemService",
+            "(Ljava/lang/String;)Ljava/lang/Object;",
+            &[(&service).into()],
+        )?
+        .l()?;
+    let list = env
+        .call_method(
+            &manager,
+            "getRunningAppProcesses",
+            "()Ljava/util/List;",
+            &[],
+        )?
+        .l()?;
+    if list.is_null() {
+        return Ok(Vec::new());
+    }
+
+    let size = env.call_method(&list, "size", "()I", &[])?.i()?;
+    let mut processes = Vec::with_capacity(usize::try_from(size).unwrap_or(0));
+    for index in 0..size {
+        let info = env
+            .call_method(&list, "get", "(I)Ljava/lang/Object;", &[index.into()])?
+            .l()?;
+        let pid = env.get_field(&info, "pid", "I")?.i()?;
+        let uid = env.get_field(&info, "uid", "I")?.i()?;
+        let name = env
+            .get_field(&info, "processName", "Ljava/lang/String;")?
+            .l()?;
+        let process_name = java_string(&mut env, name)?;
+        let packages = JObjectArray::from(
+            env.get_field(&info, "pkgList", "[Ljava/lang/String;")?
+                .l()?,
+        );
+        let mut pkg_list = Vec::new();
+        if !packages.is_null() {
+            for element in 0..env.get_array_length(&packages)? {
+                let package = env.get_object_array_element(&packages, element)?;
+                pkg_list.push(java_string(&mut env, package)?);
+            }
+        }
+        env.delete_local_ref(info)?;
+        processes.push(RunningAppProcess {
+            pid: pid as Pid,
+            uid: uid as u32,
+            process_name,
+            pkg_list,
+        });
+    }
+    Ok(processes)
+}
+
+fn java_string(env: &mut jni::JNIEnv, object: jni::objects::JObject) -> Result<String> {
+    if object.is_null() {
+        return Ok(String::new());
+    }
+    let string = jni::objects::JString::from(object);
+    let value: String = env.get_string(&string)?.into();
+    env.delete_local_ref(string)?;
+    Ok(value)
 }

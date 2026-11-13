@@ -5,6 +5,7 @@ use crate::model::{
 };
 use anyhow::Result;
 
+pub mod android_apps;
 pub mod procfs;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]

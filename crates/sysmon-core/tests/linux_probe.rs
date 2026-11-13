@@ -76,3 +76,22 @@ fn the_same_process_keeps_the_same_key() {
 
     assert_eq!(own(&deltas).key, first);
 }
+
+#[test]
+fn static_info_of_the_test_process_is_complete() {
+    let mut probe = LinuxProbe::new().unwrap();
+    let mut system = SystemMetrics::default();
+    let mut deltas = Vec::new();
+    probe.poll_fast_metrics(&mut system, &mut deltas).unwrap();
+    let info = probe.fetch_static_process_info(own(&deltas).key).unwrap();
+
+    let exe = std::env::current_exe().unwrap();
+    assert_eq!(info.exe_path, exe.to_string_lossy());
+    assert!(info.cmdline.starts_with(exe.to_str().unwrap()) || info.cmdline.contains("linux_probe"));
+    assert!(info.name.starts_with("linux_probe"), "comm was {:?}", info.name);
+    assert_eq!(info.parent_pid, std::os::unix::process::parent_id());
+    assert!(!info.user.is_empty());
+    if rustix::process::getuid().is_root() {
+        assert_eq!(info.user, "root");
+    }
+}

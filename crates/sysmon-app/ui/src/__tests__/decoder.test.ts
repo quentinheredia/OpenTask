@@ -6,7 +6,7 @@ import { encodeTestSnapshot } from './testHelpers';
 
 describe('decodeSystemSnapshot & TelemetryStore', () => {
   it('decodes the Rust-generated mock-tick1.bin golden fixture accurately', () => {
-    const raw = readFileSync(new URL('../ipc/__fixtures__/mock-tick1.bin', import.meta.url));
+    const raw = readFileSync('src/ipc/__fixtures__/mock-tick1.bin');
     const snapshot = decodeSystemSnapshot(raw);
 
     expect(snapshot.processes).toHaveLength(800);

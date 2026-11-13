@@ -1,0 +1,39 @@
+use sysmon_core::{PrivilegeMode, TelemetryCapabilities};
+
+#[test]
+fn get_capabilities_command_returns_telemetry_capabilities() {
+    let app = tauri::test::mock_builder()
+        .invoke_handler(tauri::generate_handler![sysmon_app::get_capabilities])
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("mock tauri app should build");
+
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview window should build");
+
+    let response = tauri::test::get_ipc_response(
+        &webview,
+        tauri::webview::InvokeRequest {
+            cmd: "get_capabilities".into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "http://tauri.localhost".parse().expect("valid url"),
+            body: tauri::ipc::InvokeBody::default(),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+    )
+    .expect("get_capabilities command should succeed");
+
+    let caps: TelemetryCapabilities = response
+        .deserialize()
+        .expect("response should deserialize into TelemetryCapabilities");
+    assert!(matches!(
+        caps.privilege_mode,
+        PrivilegeMode::StandardUser
+            | PrivilegeMode::ElevatedAdminOrRoot
+            | PrivilegeMode::AndroidSandboxed
+            | PrivilegeMode::AndroidShizukuOrAdb
+    ));
+}
+

@@ -21,4 +21,5 @@ bytemuck = { version = "1.18", features = ["derive"] }
 rustc-hash = "2.0"
 tokio = { version = "1.40", features = ["sync", "time", "rt-multi-thread", "macros", "net"] }
 tracing = "0.1"
+tauri = { version = "2", features = ["test"] }
 sysmon-core = { path = "crates/sysmon-core" }

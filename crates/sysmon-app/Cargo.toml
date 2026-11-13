@@ -12,3 +12,6 @@ name = "sysmon_app"
 
 [dependencies]
 sysmon-core.workspace = true
+
+[dev-dependencies]
+tauri.workspace = true

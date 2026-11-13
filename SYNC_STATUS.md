@@ -26,7 +26,7 @@ Changes since lock: none.
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
 | A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A3 `feat/windows-probe`: draft #15, written and compile-checked, waiting for `cargo test -p sysmon-core` on Windows (see *Blockers*). A1, A2, A4 done | `fix/helper-banner` |
-| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | next: B5 `feat/terminal-dashboard` | `feat/time-travel-scrubber` (tag in `git tag`) |
+| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5) | `feat/terminal-dashboard` (tag in `git tag`) |
 
 ### Worktree recipe
 

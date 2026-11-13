@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Terminal;
@@ -23,7 +25,7 @@ fn make_mock_800_snapshot() -> SystemSnapshot {
             (format!("mock-worker-{slot:03}"), (slot % 40) as f32)
         };
 
-        static_procs.push(StaticProcessInfo {
+        static_procs.push(Arc::new(StaticProcessInfo {
             key,
             parent_pid: 1,
             name,
@@ -31,7 +33,7 @@ fn make_mock_800_snapshot() -> SystemSnapshot {
             cmdline: "mock-svc --daemon".to_string(),
             user: "sysmon".to_string(),
             group_or_container: Some("mock.service".to_string()),
-        });
+        }));
 
         processes.push(ProcessDelta {
             key,
@@ -183,11 +185,12 @@ fn live_mock_collector_frame_renders_and_dispatches_actions() {
 
     let lines = buffer_lines(terminal.backend());
     assert!(lines.iter().take(6).any(|l| l.contains("800 processes")));
-    assert!(lines.iter().any(|l| l.contains("mock-database-003") && l.contains("95.0%")));
+    assert!(lines
+        .iter()
+        .any(|l| l.contains("mock-database-003") && l.contains("95.0%")));
 
     app.handle_key(key(KeyCode::Char('f')), Some(&collector));
     app.handle_key(key(KeyCode::Char('t')), Some(&collector));
     app.handle_key(key(KeyCode::Char('K')), Some(&collector));
     app.handle_key(key(KeyCode::Char('y')), Some(&collector));
 }
-

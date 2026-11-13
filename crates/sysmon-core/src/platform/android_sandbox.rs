@@ -23,6 +23,12 @@ use crate::model::{PrivilegeMode, SystemMetrics};
 /// The privileged helper's abstract socket (`\0sysmon_privileged_helper`).
 pub const HELPER_SOCKET_NAME: &[u8] = b"sysmon_privileged_helper";
 
+/// The socket's name as people write it, `\0sysmon_privileged_helper`, with
+/// a backslash and a zero rather than the NUL byte the kernel sees.
+pub fn helper_socket_display() -> String {
+    format!("\\0{}", String::from_utf8_lossy(HELPER_SOCKET_NAME))
+}
+
 const BUF_BYTES: usize = 16 * 1024;
 /// Thermal zone types that measure the CPU or SoC, in order of preference.
 const CPU_ZONE_TYPES: [&str; 4] = ["cpu", "soc", "tsens", "apc"];

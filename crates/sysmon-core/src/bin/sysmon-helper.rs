@@ -12,12 +12,12 @@ fn main() -> anyhow::Result<()> {
     use std::os::linux::net::SocketAddrExt;
     use std::os::unix::net::{SocketAddr, UnixListener};
 
-    use sysmon_core::platform::android_sandbox::HELPER_SOCKET_NAME;
+    use sysmon_core::platform::android_sandbox::{helper_socket_display, HELPER_SOCKET_NAME};
     use sysmon_core::platform::helper_protocol::serve;
     use sysmon_core::platform::linux::LinuxProbe;
 
     let listener = UnixListener::bind_addr(&SocketAddr::from_abstract_name(HELPER_SOCKET_NAME)?)?;
-    eprintln!("sysmon-helper: serving \0sysmon_privileged_helper");
+    eprintln!("sysmon-helper: serving {}", helper_socket_display());
     serve(listener, LinuxProbe::new()?)?;
     Ok(())
 }

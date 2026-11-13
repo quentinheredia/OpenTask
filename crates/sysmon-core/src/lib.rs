@@ -7,6 +7,7 @@
 pub mod collector;
 pub mod model;
 pub mod platform;
+pub mod rates;
 
 #[cfg(feature = "mock-telemetry")]
 mod mock;

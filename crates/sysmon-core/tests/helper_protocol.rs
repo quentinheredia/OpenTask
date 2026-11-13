@@ -59,7 +59,10 @@ fn the_client_lists_processes_served_by_the_helper() {
         PrivilegeMode::AndroidShizukuOrAdb
     );
     assert!(system.mem_total_bytes > 0);
-    assert!(!system.cpu_per_core_percent.is_empty(), "the helper can read /proc/stat");
+    assert!(
+        !system.cpu_per_core_percent.is_empty(),
+        "the helper can read /proc/stat"
+    );
     let me = deltas
         .iter()
         .find(|d| d.key.pid == std::process::id())

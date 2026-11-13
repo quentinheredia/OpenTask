@@ -25,7 +25,7 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A3 Windows (draft, blocked: no MSVC to run tests) | `feat/android-activity-manager` (tag in `git tag`) |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A3 `feat/windows-probe`: draft #15, written and compile-checked, waiting for `cargo test -p sysmon-core` on Windows (see *Blockers*). A1, A2, A4 done | `fix/helper-banner` |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | next: B1 `feat/binary-ipc` | `feat/tauri-shell` (tag in `git tag`) |
 
 ### Worktree recipe

@@ -25,7 +25,7 @@ pub struct TelemetryCapabilities {
     pub privilege_mode: PrivilegeMode,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PrivilegeMode {
     StandardUser,
     ElevatedAdminOrRoot,

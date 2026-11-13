@@ -25,7 +25,7 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A3 `feat/windows-process-table` next | `feat/linux-process-control` (tag in `git tag`) |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A4 `feat/android-helper-protocol` next | `feat/android-system-metrics` (tag in `git tag`) |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | not started (B0 `feat/tauri-shell` is first) | — |
 
 ### Worktree recipe
@@ -108,6 +108,19 @@ Template: append below, and never edit someone else's proposal except its
 - **Breaking:** no, if added as a new probe method plus a new collector query.
 - **Status:** OPEN
 
+### SCHEMA_PROPOSAL-3: say when system CPU is not measured
+- **From:** Agent A, 2026-11-13
+- **Change:** `TelemetryCapabilities` gains `has_system_cpu: bool`.
+- **Why:** an unrooted Android app (Tier 1) cannot read `/proc/stat`
+  (Android 8+). It then sends `cpu_total_percent: 0.0` and an empty
+  `cpu_per_core_percent`, which a UI would draw as an idle CPU. The probe
+  knows the reading is missing (`SandboxReader::has_system_cpu`), but the
+  model cannot say so.
+- **Breaking:** yes (wire format of `TelemetryCapabilities`).
+- **Until accepted:** Agent B can treat an empty `cpu_per_core_percent` as
+  "not measured". Every probe that measures CPU sends at least one core.
+- **Status:** OPEN
+
 ---
 
 ## Additive changes (announced, not proposed)
@@ -124,6 +137,9 @@ Template: append below, and never edit someone else's proposal except its
   - A process's rings start when it is first seen. Until SCHEMA_PROPOSAL-1
     lands, unfilled slots read `0.0`.
   - For B4: sparklines and the scrubber can now draw per-process series.
+- **Agent A, `feat/android-system-metrics`:** `PrivilegeMode` derives
+  `PartialEq` and `Eq`. This changes no fields and does not change the wire
+  format.
 
 ---
 

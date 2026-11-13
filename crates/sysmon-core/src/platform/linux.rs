@@ -8,7 +8,7 @@
 
 use std::ffi::CStr;
 use std::mem::MaybeUninit;
-use std::os::fd::{AsFd, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::time::Instant;
 
 use anyhow::{bail, Context, Result};
@@ -16,9 +16,10 @@ use rustc_hash::FxHashMap;
 use rustix::fs::{openat, Mode, OFlags, RawDir, SeekFrom, CWD};
 
 use super::procfs::{
-    self, cpu_percent, normalize_state, parse_meminfo, parse_pid_io, parse_pid_stat,
-    parse_proc_stat, parse_thermal_millidegrees, parse_uptime, CpuTimes,
+    self, fill_memory, normalize_state, parse_meminfo, parse_pid_io, parse_pid_stat,
+    parse_thermal_millidegrees, parse_uptime, CpuSampler,
 };
+use super::unix_io::read_file;
 use super::{PlatformProbe, ProcessAction};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
@@ -40,9 +41,7 @@ pub struct LinuxProbe {
     dirent_buf: Vec<MaybeUninit<u8>>,
     system_buf: Vec<u8>,
     scratch_buf: Vec<u8>,
-    cpu_before: CpuTimes,
-    cores_before: Vec<CpuTimes>,
-    cores_now: Vec<CpuTimes>,
+    cpu: CpuSampler,
     rates: RateTracker,
     started: Instant,
     nanos_per_tick: u64,
@@ -65,9 +64,7 @@ impl LinuxProbe {
             dirent_buf: vec![MaybeUninit::uninit(); DIRENT_BUF_BYTES],
             system_buf: vec![0; SYSTEM_BUF_BYTES],
             scratch_buf: vec![0; PROCESS_BUF_BYTES],
-            cpu_before: CpuTimes::default(),
-            cores_before: Vec::with_capacity(256),
-            cores_now: Vec::with_capacity(256),
+            cpu: CpuSampler::default(),
             rates: RateTracker::with_capacity(EXPECTED_PROCESSES),
             started: Instant::now(),
             nanos_per_tick: 1_000_000_000 / rustix::param::clock_ticks_per_second().max(1),
@@ -77,11 +74,7 @@ impl LinuxProbe {
         };
         // Baseline, so the first poll's CPU % covers the time since `new`, not since boot.
         let len = read_file(&probe.proc_dir, c"stat", &mut probe.system_buf)?;
-        parse_proc_stat(
-            &probe.system_buf[..len],
-            &mut probe.cpu_before,
-            &mut probe.cores_before,
-        )?;
+        probe.cpu.baseline(&probe.system_buf[..len])?;
         Ok(probe)
     }
 
@@ -103,35 +96,11 @@ impl LinuxProbe {
     }
 
     fn poll_system(&mut self, system: &mut SystemMetrics) -> Result<()> {
-        let mut cpu_now = CpuTimes::default();
         let len = read_file(&self.proc_dir, c"stat", &mut self.system_buf)?;
-        parse_proc_stat(&self.system_buf[..len], &mut cpu_now, &mut self.cores_now)?;
-        system.cpu_total_percent = cpu_percent(&self.cpu_before, &cpu_now);
-        system
-            .cpu_per_core_percent
-            .resize(self.cores_now.len(), 0.0);
-        for (index, (percent, now)) in system
-            .cpu_per_core_percent
-            .iter_mut()
-            .zip(&self.cores_now)
-            .enumerate()
-        {
-            // A core that came online since the last poll has no interval yet.
-            *percent = self
-                .cores_before
-                .get(index)
-                .map_or(0.0, |before| cpu_percent(before, now));
-        }
-        self.cpu_before = cpu_now;
-        self.cores_before.clone_from(&self.cores_now);
+        self.cpu.sample(&self.system_buf[..len], system)?;
 
         let len = read_file(&self.proc_dir, c"meminfo", &mut self.system_buf)?;
-        let mem = parse_meminfo(&self.system_buf[..len])?;
-        system.mem_total_bytes = mem.total_bytes;
-        system.mem_available_bytes = mem.available_bytes.min(mem.total_bytes);
-        system.mem_used_bytes = mem.total_bytes - system.mem_available_bytes;
-        system.swap_total_bytes = mem.swap_total_bytes;
-        system.swap_used_bytes = mem.swap_total_bytes.saturating_sub(mem.swap_free_bytes);
+        fill_memory(&parse_meminfo(&self.system_buf[..len])?, system);
 
         let len = read_file(&self.proc_dir, c"uptime", &mut self.system_buf)?;
         system.uptime_secs = parse_uptime(&self.system_buf[..len])?;
@@ -304,19 +273,6 @@ fn read_process(
         thread_count: stat.num_threads,
         state_code: normalize_state(stat.state),
     })
-}
-
-/// Reads a whole file (up to `buf.len()` bytes) relative to `dir`.
-fn read_file(dir: impl AsFd, path: &CStr, buf: &mut [u8]) -> rustix::io::Result<usize> {
-    let fd = openat(dir, path, OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())?;
-    let mut len = 0;
-    while len < buf.len() {
-        match rustix::io::read(&fd, &mut buf[len..])? {
-            0 => break,
-            n => len += n,
-        }
-    }
-    Ok(len)
 }
 
 /// `"<pid>/<file>\0"` built on the stack.

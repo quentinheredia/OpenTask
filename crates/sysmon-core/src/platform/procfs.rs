@@ -410,3 +410,59 @@ fn is_container_id(id: &[u8]) -> bool {
 fn short_id(id: &[u8]) -> &str {
     std::str::from_utf8(&id[..12]).expect("checked hex digits")
 }
+
+// ------------------------------------------------- samplers shared by probes
+
+/// System CPU % between consecutive `/proc/stat` readings. Its buffers are
+/// reused, so sampling allocates nothing once the core count is stable.
+#[derive(Debug, Default)]
+pub struct CpuSampler {
+    before: CpuTimes,
+    cores_before: Vec<CpuTimes>,
+    cores_now: Vec<CpuTimes>,
+}
+
+impl CpuSampler {
+    /// Takes the first reading, so the first `sample` covers the time since now.
+    pub fn baseline(&mut self, proc_stat: &[u8]) -> Result<(), ProcfsError> {
+        parse_proc_stat(proc_stat, &mut self.before, &mut self.cores_before)
+    }
+
+    /// Writes total and per-core CPU % since the previous reading into `system`.
+    pub fn sample(
+        &mut self,
+        proc_stat: &[u8],
+        system: &mut crate::model::SystemMetrics,
+    ) -> Result<(), ProcfsError> {
+        let mut now = CpuTimes::default();
+        parse_proc_stat(proc_stat, &mut now, &mut self.cores_now)?;
+        system.cpu_total_percent = cpu_percent(&self.before, &now);
+        system
+            .cpu_per_core_percent
+            .resize(self.cores_now.len(), 0.0);
+        for (index, (percent, core_now)) in system
+            .cpu_per_core_percent
+            .iter_mut()
+            .zip(&self.cores_now)
+            .enumerate()
+        {
+            // A core that came online since the last reading has no interval yet.
+            *percent = self
+                .cores_before
+                .get(index)
+                .map_or(0.0, |core_before| cpu_percent(core_before, core_now));
+        }
+        self.before = now;
+        self.cores_before.clone_from(&self.cores_now);
+        Ok(())
+    }
+}
+
+/// Copies `/proc/meminfo` totals into `system`; used = total − available.
+pub fn fill_memory(mem: &MemInfo, system: &mut crate::model::SystemMetrics) {
+    system.mem_total_bytes = mem.total_bytes;
+    system.mem_available_bytes = mem.available_bytes.min(mem.total_bytes);
+    system.mem_used_bytes = mem.total_bytes - system.mem_available_bytes;
+    system.swap_total_bytes = mem.swap_total_bytes;
+    system.swap_used_bytes = mem.swap_total_bytes.saturating_sub(mem.swap_free_bytes);
+}

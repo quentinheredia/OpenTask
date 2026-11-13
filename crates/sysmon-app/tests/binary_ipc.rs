@@ -49,9 +49,18 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
         false
     });
 
-    let app = sysmon_app::configure_builder(builder)
-        .build(tauri::test::mock_context(tauri::test::noop_assets()))
-        .expect("mock tauri app should build");
+    let mut app = sysmon_app::configure_builder_with_config(
+        builder,
+        sysmon_core::CollectorConfig {
+            tick_interval: Duration::from_millis(50),
+            channel_capacity: 16,
+        },
+    )
+    .build(tauri::test::mock_context(tauri::test::noop_assets()))
+    .expect("mock tauri app should build");
+
+    #[allow(deprecated)]
+    app.run_iteration(|_, _| {});
 
     let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()
@@ -91,9 +100,12 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
 
     let catalog_resp = invoke_json(&webview, "get_static_catalog", json!({}))
         .expect("get_static_catalog should succeed");
-    let catalog: Vec<StaticProcessInfo> = catalog_resp
-        .deserialize()
-        .expect("catalog should deserialize");
+    let catalog: Vec<StaticProcessInfo> = match catalog_resp {
+        InvokeResponseBody::Raw(bytes) => {
+            bincode::deserialize(&bytes).expect("raw catalog bytes should deserialize")
+        }
+        other => panic!("expected raw bincode catalog payload, got {other:?}"),
+    };
     assert!(!catalog.is_empty());
 
     let history_resp =
@@ -102,4 +114,45 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
         .deserialize()
         .expect("history dto should deserialize");
     assert_eq!(history.cpu_total_percent.len(), 120);
+
+    let first_key = snapshot.processes[0].key;
+    let proc_hist_resp = invoke_json(
+        &webview,
+        "get_process_history",
+        json!({ "pid": first_key.pid, "startTimeTicks": first_key.start_time_ticks }),
+    )
+    .expect("get_process_history should succeed");
+    let proc_hist: Option<sysmon_app::ProcessHistoryDto> = proc_hist_resp
+        .deserialize()
+        .expect("process history should deserialize");
+    assert!(proc_hist.is_some());
+}
+
+#[cfg(feature = "mock-telemetry")]
+#[test]
+fn golden_mock_tick1_fixture_matches_deterministic_collector() {
+    let collector = sysmon_core::spawn_collector(sysmon_core::CollectorConfig {
+        tick_interval: Duration::from_millis(50),
+        channel_capacity: 16,
+    });
+    let mut rx = collector.subscribe();
+    let frame = rx.blocking_recv().expect("collector emits first frame");
+    assert_eq!(frame.processes.len(), 800);
+    assert_eq!(frame.new_static_procs.len(), 800);
+
+    let expected_bytes = bincode::serialize(&*frame).expect("frame serializes cleanly");
+    let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("ui/src/ipc/__fixtures__/mock-tick1.bin");
+
+    if fixture_path.exists() {
+        let on_disk = std::fs::read(&fixture_path).expect("fixture should be readable");
+        assert_eq!(
+            on_disk, expected_bytes,
+            "golden mock-tick1.bin fixture drifted from sysmon-core mock tick 1"
+        );
+    } else {
+        std::fs::create_dir_all(fixture_path.parent().expect("fixture parent"))
+            .expect("create fixture directory");
+        std::fs::write(&fixture_path, &expected_bytes).expect("write golden fixture");
+    }
 }

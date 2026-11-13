@@ -2,14 +2,39 @@
 
 pub mod commands;
 
-pub use commands::get_capabilities;
+pub use commands::{
+    dispatch_process_action, get_capabilities, get_history, get_process_history,
+    get_static_catalog, parse_process_action, subscribe_telemetry, AppState, HistoryDto,
+    ProcessHistoryDto,
+};
 
-/// Attaches `sysmon-app` IPC handlers to a Tauri builder.
-///
-/// Exposed publicly so integration tests can verify command serialization against
-/// `tauri::test::mock_builder()`.
+use sysmon_core::{spawn_collector, CollectorConfig};
+use tauri::Manager;
+
+/// Attaches the telemetry collector in `.setup()` and registers `sysmon-app` IPC handlers.
 pub fn configure_builder<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
-    builder.invoke_handler(tauri::generate_handler![commands::get_capabilities])
+    configure_builder_with_config(builder, CollectorConfig::default())
+}
+
+/// Configurable version of [`configure_builder`] for custom tick intervals in tests or CLI wrappers.
+pub fn configure_builder_with_config<R: tauri::Runtime>(
+    builder: tauri::Builder<R>,
+    config: CollectorConfig,
+) -> tauri::Builder<R> {
+    builder
+        .setup(move |app| {
+            let collector = spawn_collector(config.clone());
+            app.manage(AppState { collector });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_capabilities,
+            commands::subscribe_telemetry,
+            commands::get_static_catalog,
+            commands::get_history,
+            commands::get_process_history,
+            commands::dispatch_process_action,
+        ])
 }
 
 /// Desktop and Android entry point for the `sysmon` Tauri v2 shell.

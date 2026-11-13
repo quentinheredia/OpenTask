@@ -16,9 +16,11 @@ custom-protocol = ["tauri/custom-protocol"]
 tauri-build.workspace = true
 
 [dependencies]
+bincode.workspace = true
+serde.workspace = true
 sysmon-core.workspace = true
 tauri.workspace = true
+tokio.workspace = true
 
 [dev-dependencies]
-bincode.workspace = true
 serde_json.workspace = true

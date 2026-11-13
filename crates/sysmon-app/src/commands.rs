@@ -1,4 +1,39 @@
-use sysmon_core::TelemetryCapabilities;
+use serde::{Deserialize, Serialize};
+use sysmon_core::collector::ProcessHistory;
+use sysmon_core::{CollectorHandle, Pid, ProcessAction, ProcessKey, TelemetryCapabilities};
+use tauri::ipc::{Channel, InvokeResponseBody, Response};
+use tokio::sync::broadcast::error::RecvError;
+
+/// Shared collector state managed inside Tauri's application registry.
+pub struct AppState {
+    pub collector: CollectorHandle,
+}
+
+/// Serializable per-process historical series derived from `ProcessHistory`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcessHistoryDto {
+    pub key: ProcessKey,
+    pub cpu_percent: Vec<f32>,
+    pub rss_mib: Vec<f32>,
+}
+
+impl From<ProcessHistory> for ProcessHistoryDto {
+    fn from(history: ProcessHistory) -> Self {
+        Self {
+            key: history.key,
+            cpu_percent: history.cpu_percent.iter_chronological().collect(),
+            rss_mib: history.rss_mib.iter_chronological().collect(),
+        }
+    }
+}
+
+/// Serializable global + top-process 60-second history snapshot for late subscribers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct HistoryDto {
+    pub cpu_total_percent: Vec<f32>,
+    pub mem_used_percent: Vec<f32>,
+    pub top_processes: Vec<ProcessHistoryDto>,
+}
 
 #[cfg(feature = "mock-telemetry")]
 fn probe_capabilities() -> Result<TelemetryCapabilities, String> {
@@ -19,8 +54,107 @@ fn probe_capabilities() -> Result<TelemetryCapabilities, String> {
     Ok(probe.capabilities())
 }
 
+/// Parses a UI process-action string into `sysmon_core::ProcessAction`.
+pub fn parse_process_action(action: &str) -> Result<ProcessAction, String> {
+    match action {
+        "suspend" => Ok(ProcessAction::Suspend),
+        "resume" => Ok(ProcessAction::Resume),
+        "terminate" => Ok(ProcessAction::Terminate),
+        "kill" => Ok(ProcessAction::ForceKill),
+        other => {
+            if let Some(raw) = other.strip_prefix("priority:") {
+                let value: i32 = raw
+                    .parse()
+                    .map_err(|_| format!("invalid priority value in action: {other}"))?;
+                return Ok(ProcessAction::SetPriority(value));
+            }
+            Err(format!("unsupported process action: {action}"))
+        }
+    }
+}
+
 /// Returns runtime telemetry and process-control capabilities for the host OS.
 #[tauri::command]
 pub fn get_capabilities() -> Result<TelemetryCapabilities, String> {
     probe_capabilities()
+}
+
+/// Subscribes a frontend IPC channel to raw `bincode`-encoded `SystemSnapshot` frames.
+#[tauri::command]
+pub fn subscribe_telemetry(
+    state: tauri::State<'_, AppState>,
+    channel: Channel<InvokeResponseBody>,
+) -> Result<(), String> {
+    let mut rx = state.collector.subscribe();
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(snapshot) => {
+                    let Ok(bytes) = bincode::serialize(&*snapshot) else {
+                        break;
+                    };
+                    if channel.send(InvokeResponseBody::Raw(bytes)).is_err() {
+                        break;
+                    }
+                }
+                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
+    Ok(())
+}
+
+/// Returns all known static process descriptors as raw `bincode` bytes for late subscribers.
+#[tauri::command]
+pub fn get_static_catalog(state: tauri::State<'_, AppState>) -> Result<Response, String> {
+    let catalog = state.collector.static_catalog();
+    let bytes = bincode::serialize(&catalog).map_err(|err| err.to_string())?;
+    Ok(Response::new(bytes))
+}
+
+/// Returns the 120-sample global CPU/memory and top-process ring-buffer history.
+#[tauri::command]
+pub fn get_history(state: tauri::State<'_, AppState>) -> HistoryDto {
+    let history = state.collector.history();
+    HistoryDto {
+        cpu_total_percent: history.cpu_total_percent.iter_chronological().collect(),
+        mem_used_percent: history.mem_used_percent.iter_chronological().collect(),
+        top_processes: history
+            .top_processes
+            .into_iter()
+            .map(ProcessHistoryDto::from)
+            .collect(),
+    }
+}
+
+/// Returns per-process historical series when tracked by the collector.
+#[tauri::command]
+pub fn get_process_history(
+    state: tauri::State<'_, AppState>,
+    pid: Pid,
+    start_time_ticks: u64,
+) -> Option<ProcessHistoryDto> {
+    state
+        .collector
+        .process_history(ProcessKey {
+            pid,
+            start_time_ticks,
+        })
+        .map(ProcessHistoryDto::from)
+}
+
+/// Validates and dispatches a process control signal/action via the collector thread.
+#[tauri::command]
+pub async fn dispatch_process_action(
+    state: tauri::State<'_, AppState>,
+    pid: Pid,
+    action: String,
+) -> Result<(), String> {
+    let parsed = parse_process_action(&action)?;
+    let collector = state.collector.clone();
+    collector
+        .dispatch_action(pid, parsed)
+        .await
+        .map_err(|err| err.to_string())
 }

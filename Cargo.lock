@@ -3433,9 +3433,13 @@ dependencies = [
 name = "sysmon-app"
 version = "0.1.0"
 dependencies = [
+ "bincode",
+ "serde",
+ "serde_json",
  "sysmon-core",
  "tauri",
  "tauri-build",
+ "tokio",
 ]
 
 [[package]]

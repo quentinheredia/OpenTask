@@ -193,3 +193,122 @@ pub fn parse_thermal_millidegrees(buf: &[u8]) -> Option<f32> {
         } / 1000.0,
     )
 }
+
+// ---------------------------------------------------------- /proc/[pid]/stat
+
+/// The fields of `/proc/[pid]/stat` the probe uses (proc(5) numbering).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PidStat {
+    /// Field 3, raw kernel state; see `normalize_state`.
+    pub state: u8,
+    /// Field 4.
+    pub ppid: u32,
+    /// Field 14, clock ticks.
+    pub utime: u64,
+    /// Field 15, clock ticks.
+    pub stime: u64,
+    /// Field 20.
+    pub num_threads: u32,
+    /// Field 22, clock ticks after boot. Together with the PID, unique.
+    pub starttime: u64,
+    /// Field 23, bytes.
+    pub vsize: u64,
+    /// Field 24, pages.
+    pub rss_pages: u64,
+}
+
+/// Parses `/proc/[pid]/stat`. `comm` (field 2) may contain spaces and `)`,
+/// so fields are counted from the last `)`.
+pub fn parse_pid_stat(buf: &[u8]) -> Result<PidStat, ProcfsError> {
+    const FILE: &str = "/proc/[pid]/stat";
+    let close = buf
+        .iter()
+        .rposition(|&b| b == b')')
+        .ok_or(missing(FILE, "comm"))?;
+    // After ')' the fields start at 3, so field n is at index n - 3.
+    let mut rest = fields(&buf[close + 1..]).enumerate();
+    let mut field = |n: usize| -> Result<&[u8], ProcfsError> {
+        rest.find(|&(index, _)| index == n - 3)
+            .map(|(_, value)| value)
+            .ok_or(missing(FILE, "field"))
+    };
+    let number = |value: &[u8]| parse_u64(value).ok_or(missing(FILE, "number"));
+
+    let state = *field(3)?.first().ok_or(missing(FILE, "state"))?;
+    let ppid = number(field(4)?)? as u32;
+    let utime = number(field(14)?)?;
+    let stime = number(field(15)?)?;
+    let num_threads = number(field(20)?)? as u32;
+    let starttime = number(field(22)?)?;
+    let vsize = number(field(23)?)?;
+    let rss_pages = number(field(24)?)?;
+    Ok(PidStat {
+        state,
+        ppid,
+        utime,
+        stime,
+        num_threads,
+        starttime,
+        vsize,
+        rss_pages,
+    })
+}
+
+/// `comm` from `/proc/[pid]/stat`: between the first `(` and the last `)`.
+pub fn pid_stat_comm(buf: &[u8]) -> Option<&[u8]> {
+    let open = buf.iter().position(|&b| b == b'(')?;
+    let close = buf.iter().rposition(|&b| b == b')')?;
+    (open < close).then(|| &buf[open + 1..close])
+}
+
+/// Maps a kernel state letter onto the model's four: R, S, T, Z.
+pub fn normalize_state(kernel_state: u8) -> u8 {
+    match kernel_state {
+        b'R' => b'R',
+        b'T' | b't' => b'T',
+        b'Z' | b'X' | b'x' => b'Z',
+        // S, D (uninterruptible), I (idle), W, K, P: not running, not stopped.
+        _ => b'S',
+    }
+}
+
+// ------------------------------------------------------------ /proc/[pid]/io
+
+/// Bytes the process caused to be fetched from or sent to storage.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PidIo {
+    pub read_bytes: u64,
+    pub write_bytes: u64,
+}
+
+/// Parses `/proc/[pid]/io`. Uses `read_bytes`/`write_bytes` (storage I/O),
+/// not `rchar`/`wchar`, which also count page-cache hits and pipes.
+pub fn parse_pid_io(buf: &[u8]) -> Result<PidIo, ProcfsError> {
+    const FILE: &str = "/proc/[pid]/io";
+    let (mut read_bytes, mut write_bytes) = (None, None);
+    for line in lines(buf) {
+        let mut parts = fields(line);
+        match (parts.next(), parts.next().and_then(parse_u64)) {
+            (Some(b"read_bytes:"), Some(value)) => read_bytes = Some(value),
+            (Some(b"write_bytes:"), Some(value)) => write_bytes = Some(value),
+            _ => {}
+        }
+    }
+    Ok(PidIo {
+        read_bytes: read_bytes.ok_or(missing(FILE, "read_bytes"))?,
+        write_bytes: write_bytes.ok_or(missing(FILE, "write_bytes"))?,
+    })
+}
+
+// -------------------------------------------------------- /proc/[pid]/status
+
+/// The effective capability mask (`CapEff:`, hex) from `/proc/[pid]/status`.
+pub fn parse_status_cap_eff(buf: &[u8]) -> Option<u64> {
+    lines(buf).find_map(|line| {
+        let mut parts = fields(line);
+        (parts.next()? == b"CapEff:")
+            .then(|| parts.next())
+            .flatten()
+            .and_then(|hex| u64::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok())
+    })
+}

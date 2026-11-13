@@ -18,7 +18,7 @@ tracing.workspace = true
 # 1. LINUX ONLY (Excludes Android automatically in Cargo)
 # ==========================================================
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "0.38", features = ["fs", "process", "system", "net"] }
+rustix = { version = "0.38", features = ["fs", "process", "system", "net", "param"] }
 libc = "0.2"
 nvml-wrapper = { version = "0.10", optional = true }
 aya = { version = "0.13", optional = true }
@@ -43,7 +43,7 @@ nvml-wrapper = { version = "0.10", optional = true }
 # 3. ANDROID ONLY (ARM64 and x86_64)
 # ==========================================================
 [target.'cfg(target_os = "android")'.dependencies]
-rustix = { version = "0.38", features = ["fs", "process", "system"] }
+rustix = { version = "0.38", features = ["fs", "process", "system", "param"] }
 libc = "0.2"
 jni = "0.21"
 ndk-context = "0.1"

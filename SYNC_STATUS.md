@@ -25,7 +25,7 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A2 `feat/linux-process-control` next | `feat/linux-process-details` (tag in `git tag`) |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A3 `feat/windows-process-table` next | `feat/linux-process-control` (tag in `git tag`) |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | not started (B0 `feat/tauri-shell` is first) | — |
 
 ### Worktree recipe

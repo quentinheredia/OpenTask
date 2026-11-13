@@ -242,7 +242,21 @@ impl PlatformProbe for LinuxProbe {
     }
 
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        bail!("Linux {action:?} on pid {pid} is not implemented yet (Phase 1, task A2)")
+        use rustix::process::{kill_process, setpriority_process, Signal};
+        // 0 would signal our own process group, and a pid above i32::MAX
+        // would wrap negative: neither is one process.
+        let target = i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+            .with_context(|| format!("{pid} is not a process id"))?;
+        match action {
+            ProcessAction::Suspend => kill_process(target, Signal::Stop),
+            ProcessAction::Resume => kill_process(target, Signal::Cont),
+            ProcessAction::Terminate => kill_process(target, Signal::Term),
+            ProcessAction::ForceKill => kill_process(target, Signal::Kill),
+            ProcessAction::SetPriority(nice) => setpriority_process(Some(target), nice),
+        }
+        .with_context(|| format!("{action:?} on pid {pid}"))
     }
 }
 
@@ -349,7 +363,8 @@ fn detect_capabilities() -> TelemetryCapabilities {
         can_read_all_processes: root,
         has_per_pid_network: false,
         has_socket_table: false,
-        can_suspend_resume: false,
+        // Our own processes always; others' with root or CAP_KILL.
+        can_suspend_resume: true,
         privilege_mode: if elevated {
             PrivilegeMode::ElevatedAdminOrRoot
         } else {

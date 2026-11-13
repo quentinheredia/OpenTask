@@ -1,0 +1,157 @@
+//! `mock-telemetry`: the collector streams deterministic 800-process frames, so
+//! the UI agent can build against `spawn_collector` before any OS probe exists.
+
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+
+use sysmon_core::{
+    spawn_collector, CollectorConfig, CollectorHandle, ProcessAction, ProcessKey, SystemSnapshot,
+};
+use tokio::sync::broadcast::Receiver;
+
+const MOCK_PROCESSES: usize = 800;
+/// Every 20 ticks one slot exits and its PID is reused (Implementation_phase0.md §3.4.3).
+const CHURN_EVERY_TICKS: usize = 20;
+
+fn fast_collector() -> CollectorHandle {
+    spawn_collector(CollectorConfig {
+        tick_interval: Duration::from_millis(5),
+        channel_capacity: 256,
+    })
+}
+
+fn next_frame(rx: &mut Receiver<Arc<SystemSnapshot>>) -> Arc<SystemSnapshot> {
+    rx.blocking_recv().expect("collector keeps streaming")
+}
+
+fn delta_for(frame: &SystemSnapshot, pid: u32) -> Option<&sysmon_core::ProcessDelta> {
+    frame.processes.iter().find(|d| d.key.pid == pid)
+}
+
+#[test]
+fn first_frame_carries_800_processes_each_with_static_info() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+
+    assert_eq!(frame.processes.len(), MOCK_PROCESSES);
+    assert_eq!(frame.new_static_procs.len(), MOCK_PROCESSES);
+    assert!(frame.dead_keys.is_empty());
+
+    let static_keys: HashSet<ProcessKey> = frame.new_static_procs.iter().map(|s| s.key).collect();
+    assert!(frame.processes.iter().all(|d| static_keys.contains(&d.key)));
+    assert!(
+        frame
+            .new_static_procs
+            .iter()
+            .all(|s| s.name.starts_with("mock-")),
+        "mock processes must be recognisably synthetic"
+    );
+}
+
+#[test]
+fn static_info_is_not_sent_again_for_a_known_process() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let _first = next_frame(&mut rx);
+    let second = next_frame(&mut rx);
+
+    assert_eq!(second.processes.len(), MOCK_PROCESSES);
+    assert!(second.new_static_procs.is_empty());
+    assert_eq!(collector.static_catalog().len(), MOCK_PROCESSES);
+}
+
+#[test]
+fn a_reused_pid_arrives_as_a_new_key_and_the_old_key_dies() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+
+    for _ in 0..=CHURN_EVERY_TICKS {
+        let frame = next_frame(&mut rx);
+        if let Some(dead) = frame.dead_keys.first() {
+            let reborn = frame
+                .new_static_procs
+                .iter()
+                .find(|s| s.key.pid == dead.pid)
+                .expect("the exited PID is reused in the same frame");
+            assert_ne!(reborn.key.start_time_ticks, dead.start_time_ticks);
+            assert_eq!(frame.processes.len(), MOCK_PROCESSES);
+            return;
+        }
+    }
+    panic!("no PID was reused within {CHURN_EVERY_TICKS} ticks");
+}
+
+#[test]
+fn suspend_and_resume_show_in_the_next_frame() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let pid = next_frame(&mut rx).processes[0].key.pid;
+
+    collector
+        .blocking_dispatch_action(pid, ProcessAction::Suspend)
+        .expect("mock accepts suspend");
+    let mut rx = collector.subscribe();
+    let suspended = next_frame(&mut rx);
+    let delta = delta_for(&suspended, pid).unwrap();
+    assert_eq!(delta.state(), 'T');
+    assert_eq!(delta.cpu_usage_percent, 0.0);
+
+    collector
+        .blocking_dispatch_action(pid, ProcessAction::Resume)
+        .expect("mock accepts resume");
+    let mut rx = collector.subscribe();
+    assert_ne!(delta_for(&next_frame(&mut rx), pid).unwrap().state(), 'T');
+}
+
+#[test]
+fn a_killed_process_is_reported_dead_and_disappears() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let victim = next_frame(&mut rx).processes[1].key;
+
+    collector
+        .blocking_dispatch_action(victim.pid, ProcessAction::ForceKill)
+        .expect("mock accepts kill");
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+
+    assert!(frame.dead_keys.contains(&victim));
+    assert!(delta_for(&frame, victim.pid).is_none());
+}
+
+#[test]
+fn an_action_on_an_unknown_pid_is_an_error() {
+    let collector = fast_collector();
+    assert!(collector
+        .blocking_dispatch_action(7, ProcessAction::Terminate)
+        .is_err());
+}
+
+#[test]
+fn two_mock_collectors_produce_byte_identical_frames() {
+    let first = |collector: CollectorHandle| {
+        let mut rx = collector.subscribe();
+        bincode::serialize(&*next_frame(&mut rx)).unwrap()
+    };
+    assert_eq!(first(fast_collector()), first(fast_collector()));
+}
+
+#[test]
+fn history_records_the_global_cpu_of_each_frame() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let totals: Vec<f32> = (0..4)
+        .map(|_| next_frame(&mut rx).system.cpu_total_percent)
+        .collect();
+
+    let ring: Vec<f32> = collector
+        .history()
+        .cpu_total_percent
+        .iter_chronological()
+        .collect();
+    for total in totals {
+        assert!(ring.contains(&total), "{total} missing from the CPU ring");
+    }
+}

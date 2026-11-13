@@ -1,0 +1,60 @@
+//! The probe every OS implements, and compile-time routing to the host's probe.
+
+use crate::model::{
+    Pid, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics, TelemetryCapabilities,
+};
+use anyhow::Result;
+
+#[derive(Debug, Clone, Copy)]
+pub enum ProcessAction {
+    Suspend,
+    Resume,
+    Terminate,
+    ForceKill,
+    SetPriority(i32),
+}
+
+pub trait PlatformProbe: Send {
+    /// Detect current OS permissions and telemetry capabilities.
+    fn capabilities(&self) -> TelemetryCapabilities;
+
+    /// Fast path: executed every tick (250ms-500ms).
+    /// Must reuse internal scratch buffers and write into `process_deltas` without allocating Strings.
+    fn poll_fast_metrics(
+        &mut self,
+        system_out: &mut SystemMetrics,
+        process_deltas: &mut Vec<ProcessDelta>,
+    ) -> Result<()>;
+
+    /// Cold path: executed ONLY when a new ProcessKey is encountered.
+    fn fetch_static_process_info(&mut self, key: ProcessKey) -> Result<StaticProcessInfo>;
+
+    /// Dispatch OS signal / Win32 API / Android control action.
+    fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()>;
+}
+
+// ==========================================================
+// Compile-Time OS Routing
+// ==========================================================
+#[cfg(target_os = "linux")]
+pub mod linux;
+#[cfg(target_os = "linux")]
+pub type NativeProbe = linux::LinuxProbe;
+
+#[cfg(target_os = "windows")]
+pub mod windows;
+#[cfg(target_os = "windows")]
+pub type NativeProbe = windows::WindowsProbe;
+
+#[cfg(target_os = "android")]
+pub mod android;
+#[cfg(target_os = "android")]
+pub type NativeProbe = android::AndroidProbe;
+
+#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
+compile_error!("sysmon-core supports Linux, Windows and Android targets only");
+
+/// Factory helper for the collector thread.
+pub fn create_native_probe() -> Result<NativeProbe> {
+    NativeProbe::new()
+}

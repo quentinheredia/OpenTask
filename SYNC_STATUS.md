@@ -25,7 +25,7 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A3 `feat/windows-probe`: draft #15, written and compile-checked, waiting for `cargo test -p sysmon-core` on Windows (see *Blockers*). A1, A2, A4 done | `fix/helper-banner` |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A4 done. A5 (`ci/cargo-matrix`) waits on Actions minutes (see *Blockers*) | `feat/windows-probe` |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5) | `feat/terminal-dashboard` (tag in `git tag`) |
 
 ### Worktree recipe
@@ -57,10 +57,11 @@ git switch -c feat/<next-slug> origin/main
 
 ### Building on the owner's machine
 
-The owner's Windows ARM64 machine has **no MSVC Build Tools**, so no Rust
-crate can link there. That includes `cargo check`, because build scripts
-link. Until Build Tools are installed, run every check in Docker. Docker
-Desktop is installed. The Phase 0 checks are:
+The owner's Windows ARM64 machine now has **Visual Studio 2022 Build
+Tools**: the C++ ARM64 and x64 tools and the Windows 11 SDK. Windows builds
+and tests run natively (`cargo test -p sysmon-core`). Run them from
+PowerShell, not Git Bash, where `link` is coreutils' and shadows MSVC's
+`link.exe`. Linux and Android checks still run in Docker:
 
 ```bash
 docker run --rm -v "$PWD:/work" -w /work -e CARGO_TARGET_DIR=/work/target/docker \
@@ -69,8 +70,10 @@ docker run --rm -v "$PWD:/work" -w /work -e CARGO_TARGET_DIR=/work/target/docker
 ```
 
 The container is linux/arm64. It covers Linux tests and all six cross-target
-`cargo check`s. It cannot run Windows tests (A3) or the Tauri desktop app
-(B0); see *Blockers*.
+`cargo check`s. Building `sysmon-app` there also needs Tauri's Linux
+libraries (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev`,
+`libjavascriptcoregtk-4.1-dev`, `librsvg2-dev`,
+`libayatana-appindicator3-dev`).
 
 ---
 
@@ -147,6 +150,5 @@ Template: append below, and never edit someone else's proposal except its
 
 | Blocker | Blocks | Owner |
 |---|---|---|
-| No MSVC Build Tools on the owner's machine (`link.exe` not found) | A3 Windows tests; B0 `cargo tauri dev` on Windows; any native Windows build | Owner: install "Build Tools for Visual Studio" with the C++ workload for ARM64, and the Windows SDK |
 | No CI | Every check is run by hand; "CI green against current `main`" cannot be shown | Owner: approve Actions minutes for `ci/cargo-matrix` (Phase 1, A5) |
 | Repository merge settings not applied | Merge commits are still allowed on GitHub | Owner: the `gh repo edit` command in GITHUB.md, *GitHub settings* |

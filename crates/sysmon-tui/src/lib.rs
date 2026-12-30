@@ -10,9 +10,10 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Cell, Paragraph, Row, Sparkline, Table, TableState};
 use ratatui::Frame;
+use sysmon_core::platform::is_permission_denied;
 use sysmon_core::{
-    CollectorHandle, Pid, ProcessAction, ProcessDelta, ProcessKey, StaticProcessInfo,
-    SystemMetrics, SystemSnapshot, TelemetryCapabilities,
+    CollectorHandle, Pid, PrivilegeMode, ProcessAction, ProcessDelta, ProcessKey,
+    StaticProcessInfo, SystemMetrics, SystemSnapshot, TelemetryCapabilities,
 };
 
 const HISTORY_CAPACITY: usize = 120;
@@ -165,6 +166,7 @@ impl DashboardApp {
         let info = self.static_cache.get(&delta.key);
         let name = info
             .map(|i| i.name.clone())
+            .filter(|name| !name.is_empty())
             .unwrap_or_else(|| format!("pid-{}", delta.key.pid));
         let group_or_container = info
             .and_then(|i| i.group_or_container.clone())
@@ -289,7 +291,11 @@ impl DashboardApp {
                     self.status_message = Some(format!("{label} dispatched for PID {pid}"));
                 }
                 Err(err) => {
-                    self.status_message = Some(format!("{label} failed for PID {pid}: {err}"));
+                    self.status_message = Some(if is_permission_denied(&err) {
+                        format!("{label} refused for PID {pid}: permission denied")
+                    } else {
+                        format!("{label} failed for PID {pid}: {err:#}")
+                    });
                 }
             }
         } else {
@@ -332,8 +338,7 @@ impl DashboardApp {
         let priv_label = self
             .capabilities
             .as_ref()
-            .map(|c| format!("{:?}", c.privilege_mode))
-            .unwrap_or_else(|| "Connecting".to_string());
+            .map_or("Connecting", |c| privilege_label(c.privilege_mode));
 
         let cpu_measured = self.capabilities.is_some_and(|c| c.has_system_cpu);
         let (cpu_total, cores_label, mem_used_mib, mem_total_mib, mem_pct, temp_label, uptime) =
@@ -439,12 +444,17 @@ impl DashboardApp {
                 .add_modifier(Modifier::BOLD),
         );
 
+        let net_measured = self.capabilities.is_some_and(|c| c.has_per_pid_network);
         let table_rows = self.rows.iter().map(|row| {
             let mem_mib = row.rss_bytes as f64 / (1024.0 * 1024.0);
             let cpu_text = format!("{:.1}%", row.cpu_usage_percent);
             let mem_text = format!("{mem_mib:.0} MiB");
             let disk_text = format_rate(row.disk_bps);
-            let net_text = format_rate(row.net_bps);
+            let net_text = if net_measured {
+                format_rate(row.net_bps)
+            } else {
+                "n/a".to_string()
+            };
 
             Row::new([
                 Cell::from(Line::from(format!("{:>7}", row.pid)).alignment(Alignment::Right)),
@@ -554,6 +564,15 @@ fn severity_color(cpu_percent: f32) -> Color {
         COLOR_WARN
     } else {
         COLOR_OK
+    }
+}
+
+fn privilege_label(mode: PrivilegeMode) -> &'static str {
+    match mode {
+        PrivilegeMode::StandardUser => "Standard",
+        PrivilegeMode::ElevatedAdminOrRoot => "Elevated",
+        PrivilegeMode::AndroidSandboxed => "Android Sandboxed",
+        PrivilegeMode::AndroidShizukuOrAdb => "Android Shizuku/ADB",
     }
 }
 

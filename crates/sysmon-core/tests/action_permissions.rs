@@ -26,10 +26,11 @@ fn a_protected_process_is_a_permission_error() {
     if may_control_everything() {
         return;
     }
-    // Resume does nothing to a running process, should it ever be allowed.
+    // Harmless, should it ever be allowed. Not Resume: Linux lets anyone send
+    // SIGCONT within a session.
     let err = create_native_probe()
         .unwrap()
-        .execute_action(PROTECTED_PID, ProcessAction::Resume)
+        .execute_action(PROTECTED_PID, ProcessAction::SetPriority(0))
         .unwrap_err();
     assert!(is_permission_denied(&err), "{err:#}");
 }

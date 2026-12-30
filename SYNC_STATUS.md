@@ -23,7 +23,7 @@ Changes in `v0.20-contract-v2`, both breaking on the wire:
 - `TelemetryCapabilities` gains `has_system_cpu: bool` between
   `can_suspend_resume` and `privilege_mode` (SCHEMA_PROPOSAL-3).
 
-Changes since lock: additive only (`feat/process-inspector`, below).
+Changes since lock: additive only (below).
 
 ---
 
@@ -31,8 +31,8 @@ Changes since lock: additive only (`feat/process-inspector`, below).
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 task 1.2 | `feat/process-inspector` |
-| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 task 1.2 | `feat/process-inspector` |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2 and 2.1 | `feat/live-probe-integration` |
+| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2 and 2.1 | `feat/live-probe-integration` |
 
 ### Worktree recipe
 
@@ -161,6 +161,17 @@ Template: append below, and never edit someone else's proposal except its
   - `has_socket_table` is now true on Linux, on Windows and in the mock.
   - Over JSON, start times are strings (`get_process_details`,
     `get_process_history`, `get_history`): a Windows FILETIME exceeds 2^53.
+
+- **`feat/live-probe-integration`:**
+  - `platform::is_permission_denied(&err)` says whether the OS refused an
+    action. Probes keep the `io::Error` in the chain for it, and the helper
+    protocol carries it as a new last variant, `Response::ActionRefused`.
+  - `dispatch_process_action` rejects with `{ kind, message }`, where `kind`
+    is `PermissionDenied` or `Failed`, instead of a string.
+  - `has_socket_table` is now true for `HelperClient`, which has answered
+    `Details` since `v0.21-process-inspector`.
+  - Known gap: the model cannot say that one process's disk I/O is unreadable
+    (`/proc/[pid]/io` of another user, without root), so it reads as 0 B/s.
 
 ---
 

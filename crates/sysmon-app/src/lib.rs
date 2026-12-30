@@ -4,8 +4,8 @@ pub mod commands;
 
 pub use commands::{
     dispatch_process_action, get_capabilities, get_history, get_process_details,
-    get_process_history, get_static_catalog, parse_process_action, subscribe_telemetry, AppState,
-    HistoryDto, ProcessHistoryDto, ProcessKeyDto,
+    get_process_history, get_static_catalog, parse_process_action, subscribe_telemetry,
+    ActionErrorDto, ActionErrorKind, AppState, HistoryDto, ProcessHistoryDto, ProcessKeyDto,
 };
 
 use sysmon_core::{spawn_collector, CollectorConfig};

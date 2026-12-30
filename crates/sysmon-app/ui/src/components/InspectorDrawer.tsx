@@ -98,7 +98,7 @@ export function InspectorDrawer({
         </div>
         <div className="inspector-kv">
           <span className="inspector-kv__label">Executable / Command</span>
-          <span className="muted" style={{ wordBreak: 'break-all' }}>
+          <span className="muted inspector-command">
             {row.cmdline || row.exePath || 'n/a'}
           </span>
         </div>

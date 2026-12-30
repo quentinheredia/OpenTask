@@ -228,7 +228,7 @@ mod live {
         let err = invoke_json(
             &webview,
             "dispatch_process_action",
-            json!({ "pid": protected, "action": "resume" }),
+            json!({ "pid": protected, "action": "priority:0" }),
         )
         .unwrap_err();
         assert_eq!(err["kind"], "PermissionDenied", "{err}");

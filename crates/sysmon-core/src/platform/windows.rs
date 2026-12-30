@@ -18,10 +18,11 @@
 //! (no I/O counters) and not `NtSuspendProcess`/`NtResumeProcess`.
 
 use std::ffi::c_void;
+use std::io;
 use std::mem::size_of;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use rustc_hash::FxHashMap;
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
 use windows_sys::Win32::Security::{
@@ -136,6 +137,7 @@ struct SystemThreadInformation {
 
 const THREAD_STATE_WAITING: u32 = 5;
 const WAIT_REASON_SUSPENDED: u32 = 5;
+const STATUS_ACCESS_DENIED: NtStatus = 0xC000_0022_u32 as NtStatus;
 const THREAD_STATE_RUNNING: u32 = 2;
 const THREAD_STATE_TERMINATED: u32 = 4;
 
@@ -437,23 +439,24 @@ impl PlatformProbe for WindowsProbe {
                 }
             }
         }
-        .map_err(|reason| anyhow!("{action:?} on pid {pid} failed: {reason}"))
+        .with_context(|| format!("{action:?} on pid {pid}"))
     }
 }
 
-fn nt_result(status: NtStatus) -> std::result::Result<(), String> {
-    if status >= 0 {
-        Ok(())
-    } else {
-        Err(format!("NTSTATUS {status:#x}"))
-    }
+fn nt_result(status: NtStatus) -> io::Result<()> {
+    let kind = match status {
+        0.. => return Ok(()),
+        STATUS_ACCESS_DENIED => io::ErrorKind::PermissionDenied,
+        _ => io::ErrorKind::Other,
+    };
+    Err(io::Error::new(kind, format!("NTSTATUS {status:#x}")))
 }
 
-fn win32_result(ok: i32) -> std::result::Result<(), String> {
+fn win32_result(ok: i32) -> io::Result<()> {
     if ok != 0 {
         Ok(())
     } else {
-        Err(std::io::Error::last_os_error().to_string())
+        Err(io::Error::last_os_error())
     }
 }
 
@@ -611,7 +614,7 @@ impl OwnedHandle {
         // SAFETY: plain Win32 call; a null handle means failure.
         let handle = unsafe { OpenProcess(access, 0, pid) };
         if handle.is_null() {
-            bail!("opening pid {pid}: {}", std::io::Error::last_os_error());
+            return Err(io::Error::last_os_error()).with_context(|| format!("opening pid {pid}"));
         }
         Ok(Self(handle))
     }

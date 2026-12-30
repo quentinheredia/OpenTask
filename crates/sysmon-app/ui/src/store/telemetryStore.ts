@@ -274,7 +274,7 @@ export class TelemetryStore {
       pid: delta.key.pid,
       startTimeTicks: delta.key.startTimeTicks,
       parentPid: staticInfo?.parent_pid ?? DEFAULT_STATIC_PLACEHOLDER.parent_pid,
-      name: staticInfo?.name ?? `pid-${delta.key.pid}`,
+      name: displayName(staticInfo, delta.key.pid),
       exePath: staticInfo?.exe_path ?? DEFAULT_STATIC_PLACEHOLDER.exe_path,
       cmdline: staticInfo?.cmdline ?? DEFAULT_STATIC_PLACEHOLDER.cmdline,
       user: staticInfo?.user ?? DEFAULT_STATIC_PLACEHOLDER.user,
@@ -321,7 +321,7 @@ export class TelemetryStore {
 
   private applyStaticToRow(row: MergedProcessRow, info: StaticProcessInfo): void {
     row.parentPid = info.parent_pid;
-    row.name = info.name;
+    row.name = displayName(info, info.key.pid);
     row.exePath = info.exe_path;
     row.cmdline = info.cmdline;
     row.user = info.user;
@@ -339,7 +339,7 @@ export class TelemetryStore {
         pid: sample.pid,
         startTimeTicks: sample.startTimeTicks,
         parentPid: staticInfo?.parent_pid ?? 0,
-        name: staticInfo?.name ?? `pid-${sample.pid}`,
+        name: displayName(staticInfo, sample.pid),
         exePath: staticInfo?.exe_path ?? '',
         cmdline: staticInfo?.cmdline ?? '',
         user: staticInfo?.user ?? 'unknown',
@@ -363,4 +363,9 @@ export class TelemetryStore {
 
 function withSample(ring: readonly number[], value: number): readonly number[] {
   return [...ring.slice(1 - HISTORY_RING_CAPACITY), value];
+}
+
+/** A process may have an empty name, or none yet: static info can lag a frame. */
+function displayName(info: StaticProcessInfo | undefined, pid: number): string {
+  return info?.name || `pid-${pid}`;
 }

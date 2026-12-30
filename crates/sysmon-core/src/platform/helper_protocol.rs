@@ -14,11 +14,11 @@
 use std::io::{self, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-use super::{PlatformProbe, ProcessAction};
+use super::{is_permission_denied, PlatformProbe, ProcessAction};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
@@ -46,6 +46,8 @@ pub enum Response {
     /// The helper could not poll; the message says why.
     Failed(String),
     Details(Result<ProcessDetails, String>),
+    /// The OS refused the action, even to the helper.
+    ActionRefused(String),
 }
 
 /// `ProcessAction` on the wire. The contract type is not serde, and the
@@ -157,11 +159,12 @@ fn serve_connection(mut stream: UnixStream, probe: &mut impl PlatformProbe) -> i
                     .fetch_process_details(key)
                     .map_err(|err| format!("{err:#}")),
             ),
-            Request::Action { pid, action } => Response::Action(
-                probe
-                    .execute_action(pid, action.into())
-                    .map_err(|err| format!("{err:#}")),
-            ),
+            Request::Action { pid, action } => match probe.execute_action(pid, action.into()) {
+                Err(err) if is_permission_denied(&err) => {
+                    Response::ActionRefused(format!("{err:#}"))
+                }
+                result => Response::Action(result.map_err(|err| format!("{err:#}"))),
+            },
         };
         write_message(&mut stream, &response, &mut scratch)?;
     }
@@ -204,7 +207,8 @@ impl PlatformProbe for HelperClient {
         TelemetryCapabilities {
             can_read_all_processes: true,
             has_per_pid_network: false,
-            has_socket_table: false,
+            // The shell user's own processes; others' need root.
+            has_socket_table: true,
             can_suspend_resume: true,
             has_system_cpu: true,
             privilege_mode: PrivilegeMode::AndroidShizukuOrAdb,
@@ -248,6 +252,9 @@ impl PlatformProbe for HelperClient {
         };
         match self.call(&request)? {
             Response::Action(result) => result.map_err(|reason| anyhow!("helper: {reason}")),
+            Response::ActionRefused(reason) => {
+                Err(io::Error::new(io::ErrorKind::PermissionDenied, reason)).context("helper")
+            }
             other => Err(unexpected(other)),
         }
     }

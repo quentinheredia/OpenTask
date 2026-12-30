@@ -91,6 +91,11 @@ body,
   border-color: rgba(16, 185, 129, 0.35);
 }
 
+.badge--elevated {
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
 .badge--scrub {
   color: var(--warn);
   border-color: rgba(245, 158, 11, 0.45);
@@ -428,6 +433,13 @@ body,
   font-size: 12px;
 }
 
+/* A real command line can run to thousands of characters. */
+.inspector-command {
+  max-height: 4.5em;
+  overflow-y: auto;
+  word-break: break-all;
+}
+
 /* Mobile Process Cards (< 768px) */
 .cards-surface {
   flex: 1;
@@ -494,6 +506,37 @@ body,
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+/* Above the mobile sheet, whose buttons also raise toasts. */
+.toasts {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(520px, calc(100vw - 24px));
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--crit);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-size: 12px;
+}
+
+.toast__message {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .muted {

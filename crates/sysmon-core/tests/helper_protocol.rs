@@ -1,11 +1,10 @@
-//! Android Tier 2: the privileged helper serves the `/proc` probe over an
-//! abstract Unix socket, and `HelperClient` is a `PlatformProbe` over it.
-//! Runs on Linux, where abstract sockets and `/proc` behave as on Android.
+//! Android Tier 2: the privileged helper serves the `/proc` probe over a
+//! local TCP port, and `HelperClient` is a `PlatformProbe` over it.
+//! Runs on Linux, where `/proc` behaves as on Android.
 #![cfg(target_os = "linux")]
 
 use std::io::{self, Cursor};
-use std::os::linux::net::SocketAddrExt;
-use std::os::unix::net::{SocketAddr, UnixListener};
+use std::net::{SocketAddr, TcpListener};
 use std::thread;
 
 use sysmon_core::platform::helper_protocol::{
@@ -18,14 +17,19 @@ use sysmon_core::{
     TelemetryCapabilities,
 };
 
-fn start_helper(name: &str) {
-    start_helper_with(name, LinuxProbe::new().unwrap());
+fn my_uid() -> u32 {
+    rustix::process::getuid().as_raw()
 }
 
-fn start_helper_with(name: &str, probe: impl PlatformProbe + 'static) {
-    let addr = SocketAddr::from_abstract_name(name.as_bytes()).unwrap();
-    let listener = UnixListener::bind_addr(&addr).unwrap();
-    thread::spawn(move || serve(listener, probe));
+fn start_helper() -> SocketAddr {
+    start_helper_with(LinuxProbe::new().unwrap(), my_uid())
+}
+
+fn start_helper_with(probe: impl PlatformProbe + 'static, app_uid: u32) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    thread::spawn(move || serve(listener, probe, app_uid));
+    address
 }
 
 #[test]
@@ -53,9 +57,8 @@ fn an_oversized_frame_is_refused_before_it_is_read() {
 
 #[test]
 fn the_client_lists_processes_served_by_the_helper() {
-    let name = format!("sysmon_test_helper_poll_{}", std::process::id());
-    start_helper(&name);
-    let mut client = HelperClient::connect(name.as_bytes()).unwrap();
+    let helper = start_helper();
+    let mut client = HelperClient::connect(helper).unwrap();
 
     let mut system = SystemMetrics::default();
     let mut deltas = Vec::new();
@@ -86,9 +89,8 @@ fn the_client_lists_processes_served_by_the_helper() {
 
 #[test]
 fn helper_errors_come_back_as_errors() {
-    let name = format!("sysmon_test_helper_err_{}", std::process::id());
-    start_helper(&name);
-    let mut client = HelperClient::connect(name.as_bytes()).unwrap();
+    let helper = start_helper();
+    let mut client = HelperClient::connect(helper).unwrap();
 
     let err = client
         .execute_action(0, ProcessAction::Terminate)
@@ -133,12 +135,21 @@ impl PlatformProbe for RefusingProbe {
 
 #[test]
 fn a_refused_action_is_still_a_permission_error_after_the_socket() {
-    let name = format!("sysmon_test_helper_refuse_{}", std::process::id());
-    start_helper_with(&name, RefusingProbe(LinuxProbe::new().unwrap()));
-    let client = HelperClient::connect(name.as_bytes()).unwrap();
+    let helper = start_helper_with(RefusingProbe(LinuxProbe::new().unwrap()), my_uid());
+    let client = HelperClient::connect(helper).unwrap();
 
     let err = client
         .execute_action(1, ProcessAction::Suspend)
         .unwrap_err();
     assert!(is_permission_denied(&err), "{err:#}");
+}
+
+/// Any app on the device can reach the port.
+#[test]
+fn the_helper_serves_only_the_user_it_was_started_for() {
+    let helper = start_helper_with(LinuxProbe::new().unwrap(), my_uid() + 1);
+    let mut client = HelperClient::connect(helper).unwrap();
+    assert!(client
+        .poll_fast_metrics(&mut SystemMetrics::default(), &mut Vec::new())
+        .is_err());
 }

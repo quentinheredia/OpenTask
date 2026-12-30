@@ -32,7 +32,7 @@ Changes since lock: additive only (below).
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
 | A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2 and 2.1 to 2.3 | `feat/android-packaging` |
-| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2, 2.1 and 2.3 | `feat/android-packaging` |
+| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2, 2.1, 2.3 and 2.4 | `packaging/desktop-bundles` |
 
 ### Worktree recipe
 

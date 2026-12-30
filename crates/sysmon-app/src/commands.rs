@@ -42,6 +42,7 @@ fn probe_capabilities() -> Result<TelemetryCapabilities, String> {
         has_per_pid_network: true,
         has_socket_table: false,
         can_suspend_resume: true,
+        has_system_cpu: true,
         privilege_mode: sysmon_core::PrivilegeMode::StandardUser,
     })
 }

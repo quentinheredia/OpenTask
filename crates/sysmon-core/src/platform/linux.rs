@@ -321,6 +321,7 @@ fn detect_capabilities() -> TelemetryCapabilities {
         has_socket_table: false,
         // Our own processes always; others' with root or CAP_KILL.
         can_suspend_resume: true,
+        has_system_cpu: true,
         privilege_mode: if elevated {
             PrivilegeMode::ElevatedAdminOrRoot
         } else {

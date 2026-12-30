@@ -48,6 +48,7 @@ pub const TOP_PROCESSES: usize = 8;
 /// `MetricRingBuffer::iter_chronological`.
 #[derive(Debug, Clone, Default)]
 pub struct CollectorHistory {
+    /// Holds no samples for ticks where the probe could not measure system CPU.
     pub cpu_total_percent: MetricRingBuffer<HISTORY_LEN>,
     pub mem_used_percent: MetricRingBuffer<HISTORY_LEN>,
     /// The `TOP_PROCESSES` processes with the highest CPU in the latest
@@ -295,10 +296,11 @@ impl Collector {
         drop(catalog);
         mem::swap(&mut self.live, &mut self.previously_live);
 
-        self.record_history(&dead_keys);
+        let capabilities = self.probe.capabilities();
+        self.record_history(capabilities.has_system_cpu, &dead_keys);
 
         Ok(SystemSnapshot {
-            capabilities: self.probe.capabilities(),
+            capabilities,
             system: self.system.clone(),
             processes: self.deltas.clone(),
             new_static_procs,
@@ -306,16 +308,18 @@ impl Collector {
         })
     }
 
-    fn record_history(&self, dead_keys: &[ProcessKey]) {
+    fn record_history(&self, has_system_cpu: bool, dead_keys: &[ProcessKey]) {
         let mem_used_percent = if self.system.mem_total_bytes == 0 {
             0.0
         } else {
             (self.system.mem_used_bytes as f64 / self.system.mem_total_bytes as f64 * 100.0) as f32
         };
         let mut histories = lock(&self.shared.histories);
-        histories
-            .cpu_total_percent
-            .push(self.system.cpu_total_percent);
+        if has_system_cpu {
+            histories
+                .cpu_total_percent
+                .push(self.system.cpu_total_percent);
+        }
         histories.mem_used_percent.push(mem_used_percent);
 
         for key in dead_keys {

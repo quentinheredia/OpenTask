@@ -158,6 +158,7 @@ export function App({ bridge = tauriBridge }: AppProps) {
   };
 
   const cpuPct = view.system?.cpu_total_percent ?? 0;
+  const cpuMeasured = view.capabilities?.has_system_cpu ?? false;
   const memUsed = view.system?.mem_used_bytes ?? 0;
   const memTotal = view.system?.mem_total_bytes ?? 0;
   const memPct = memTotal > 0 ? (memUsed / memTotal) * 100 : 0;
@@ -190,12 +191,13 @@ export function App({ bridge = tauriBridge }: AppProps) {
           <div className="metric-card__head">
             <span>TOTAL CPU</span>
             <span className="num">
-              {view.system && view.system.cpu_per_core_percent.length > 0
+              {view.system && cpuMeasured
                 ? `${view.system.cpu_per_core_percent.length} cores`
                 : 'Not measured'}
             </span>
           </div>
           <div
+            data-testid="system-cpu"
             className={`metric-card__value num ${
               cpuSev === 'crit'
                 ? 'metric-card__value--crit'
@@ -204,7 +206,7 @@ export function App({ bridge = tauriBridge }: AppProps) {
                   : ''
             }`}
           >
-            {cpuPct.toFixed(1)}%
+            {cpuMeasured ? `${cpuPct.toFixed(1)}%` : 'n/a'}
           </div>
           <SparklineCanvas samples={view.cpuHistory} width={220} height={36} label="Global CPU sparkline" />
         </div>

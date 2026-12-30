@@ -218,6 +218,8 @@ body,
 }
 
 .scrubber-slider {
+  /* A range input otherwise keeps 129px and pushes "Live" off a phone. */
+  min-width: 0;
   flex: 1;
   accent-color: var(--accent);
   cursor: pointer;

@@ -116,3 +116,59 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "sysmon-net is still running" }
           exit 0
       - run: cargo check --locked --workspace
+
+  android:
+    name: Android (APK, both tiers on an emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: crates/sysmon-app/ui/package-lock.json
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-linux-android x86_64-linux-android
+          echo "NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: npm ci
+        working-directory: crates/sysmon-app/ui
+      - name: Build the helper
+        run: |
+          Android/scripts/build-helper.sh x86_64
+          Android/scripts/build-helper.sh aarch64
+      - name: Build the debug APK and AAB
+        working-directory: crates/sysmon-app
+        run: node ui/node_modules/@tauri-apps/cli/tauri.js android build --ci --debug --apk --aab --target aarch64 x86_64
+      - name: Start an emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          export ANDROID_AVD_HOME="$HOME/.android/avd" && mkdir -p "$ANDROID_AVD_HOME"
+          sdkmanager --install emulator "system-images;android-34;default;x86_64" >/dev/null
+          echo no | avdmanager create avd --name test --package "system-images;android-34;default;x86_64" --device pixel_6
+          "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >emulator.log 2>&1 &
+          timeout 180 adb wait-for-device shell 'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done' || { cat emulator.log; exit 1; }
+          adb shell getenforce
+      - name: Check both tiers
+        run: |
+          apk=$(find crates/sysmon-app/gen/android/app/build/outputs/apk -name '*.apk')
+          node Android/scripts/device-test.mjs "$apk" target/x86_64-linux-android/release/sysmon-helper screenshots
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-debug
+          path: |
+            crates/sysmon-app/gen/android/app/build/outputs/**/*.apk
+            crates/sysmon-app/gen/android/app/build/outputs/**/*.aab
+            target/*-linux-android/release/sysmon-helper
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: android-screenshots
+          path: screenshots
+          if-no-files-found: ignore

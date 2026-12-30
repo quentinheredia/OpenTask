@@ -1,5 +1,4 @@
 <resources>
-    <string name="app_name">sysmon</string>
-    <string name="main_activity_title">sysmon</string>
+    <string name="app_name">"sysmon"</string>
+    <string name="main_activity_title">"sysmon"</string>
 </resources>
-

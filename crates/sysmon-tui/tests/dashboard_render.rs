@@ -214,3 +214,39 @@ fn unmeasured_system_cpu_reads_as_not_available_rather_than_idle() {
     assert!(header.contains("CPU n/a"), "{header}");
     assert!(!header.contains("0.0%"), "{header}");
 }
+
+fn render_text(snapshot: &SystemSnapshot) -> String {
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(snapshot);
+    let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
+    terminal.draw(|frame| app.render(frame)).unwrap();
+    buffer_lines(terminal.backend()).join("\n")
+}
+
+#[test]
+fn network_reads_na_when_the_probe_cannot_measure_it() {
+    let mut snapshot = make_mock_800_snapshot();
+    snapshot.capabilities.has_per_pid_network = false;
+    let text = render_text(&snapshot);
+    let row = text
+        .lines()
+        .find(|line| line.contains("mock-database-003"))
+        .unwrap();
+    assert!(row.contains("n/a"), "{row}");
+}
+
+#[test]
+fn the_header_names_the_privilege_mode_in_words() {
+    let mut snapshot = make_mock_800_snapshot();
+    snapshot.capabilities.privilege_mode = PrivilegeMode::AndroidShizukuOrAdb;
+    assert!(render_text(&snapshot).contains("Android Shizuku/ADB"));
+}
+
+#[test]
+fn a_process_with_an_empty_name_is_shown_by_its_pid() {
+    let mut snapshot = make_mock_800_snapshot();
+    snapshot.processes.truncate(1);
+    snapshot.new_static_procs.truncate(1);
+    Arc::make_mut(&mut snapshot.new_static_procs[0]).name = String::new();
+    assert!(render_text(&snapshot).contains("pid-1000"));
+}

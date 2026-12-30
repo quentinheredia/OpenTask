@@ -97,6 +97,7 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
         err.to_string().contains("unsupported process action"),
         "unexpected error payload: {err}"
     );
+    assert_eq!(err["kind"], "Failed");
 
     let catalog_resp = invoke_json(&webview, "get_static_catalog", json!({}))
         .expect("get_static_catalog should succeed");
@@ -157,6 +158,81 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
         json!({ "pid": first_key.pid, "startTimeTicks": "1" }),
     );
     assert!(exited.is_err(), "another start time is another process");
+}
+
+/// The default build runs the host's own probe; the mock is opt-in.
+#[cfg(not(feature = "mock-telemetry"))]
+mod live {
+    use super::*;
+    use sysmon_core::platform::{create_native_probe, PlatformProbe};
+    use sysmon_core::{spawn_collector, CollectorConfig};
+
+    #[test]
+    fn frames_come_from_the_native_probe_and_hold_only_sane_numbers() {
+        let collector = spawn_collector(CollectorConfig {
+            tick_interval: Duration::from_millis(50),
+            channel_capacity: 16,
+        });
+        let mut rx = collector.subscribe();
+        let expected = create_native_probe().unwrap().capabilities();
+
+        for _ in 0..5 {
+            let bytes = bincode::serialize(&*rx.blocking_recv().unwrap()).unwrap();
+            let frame: SystemSnapshot = bincode::deserialize(&bytes).unwrap();
+            assert_eq!(frame.capabilities.privilege_mode, expected.privilege_mode);
+            assert!(frame
+                .processes
+                .iter()
+                .any(|p| p.key.pid == std::process::id()));
+
+            let system = &frame.system;
+            assert!((0.0..=100.0).contains(&system.cpu_total_percent));
+            assert!(system
+                .cpu_per_core_percent
+                .iter()
+                .all(|core| (0.0..=100.0).contains(core)));
+            assert!(system.temp_celsius.is_none_or(f32::is_finite));
+            for process in &frame.processes {
+                assert!(
+                    process.cpu_usage_percent.is_finite() && process.cpu_usage_percent >= 0.0,
+                    "{process:?}"
+                );
+                assert!(b"RSTZ".contains(&process.state_code), "{process:?}");
+                if !frame.capabilities.has_per_pid_network {
+                    assert_eq!((process.net_rx_bps, process.net_tx_bps), (0, 0));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_refused_action_tells_the_ui_it_was_permissions() {
+        // `System` on Windows, init on Linux, where root may signal it.
+        let protected = if cfg!(windows) { 4 } else { 1 };
+        #[cfg(target_os = "linux")]
+        if std::fs::metadata("/proc/self").is_ok_and(|me| {
+            use std::os::unix::fs::MetadataExt;
+            me.uid() == 0
+        }) {
+            return;
+        }
+        let mut app = sysmon_app::configure_builder(tauri::test::mock_builder())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .unwrap();
+        #[allow(deprecated)]
+        app.run_iteration(|_, _| {});
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .unwrap();
+
+        let err = invoke_json(
+            &webview,
+            "dispatch_process_action",
+            json!({ "pid": protected, "action": "resume" }),
+        )
+        .unwrap_err();
+        assert_eq!(err["kind"], "PermissionDenied", "{err}");
+    }
 }
 
 #[cfg(feature = "mock-telemetry")]

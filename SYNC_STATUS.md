@@ -7,7 +7,7 @@ request that changes what it says. Rules:
 and [Implementation_phase1.md](Implementation_phase1.md) §1.
 
 **Phase 1 and Phase 2 are complete** ([Implementation_phase2.md](Implementation_phase2.md)).
-Open schema proposals: 0. Blockers: 0.
+Open schema proposals: 1. Blockers: 0.
 
 ---
 
@@ -132,6 +132,37 @@ Template: append below, and never edit someone else's proposal except its
 - **Breaking:** yes (wire format of `TelemetryCapabilities`).
 - **Status:** ACCEPTED by the owner, 2026-12-30 (`core/contract-v2`). When it is
   `false`, front ends show "n/a", and no CPU sample enters any history.
+
+### SCHEMA_PROPOSAL-4: an action names a process, not a PID
+- **From:** `fix/pid-reuse-guard`, 2026-12-30
+- **Change:**
+  - `PlatformProbe::execute_action(&self, pid: Pid, action)` becomes
+    `execute_action(&self, key: ProcessKey, action)`.
+  - `CollectorHandle::dispatch_action` and `blocking_dispatch_action` take
+    `key: ProcessKey` in place of `pid: Pid`.
+  - New in `platform`: the error `ProcessReplaced { pid }`, and
+    `is_process_replaced(&err)` beside `is_permission_denied`. A probe returns
+    it when the PID now belongs to a process with another start time.
+  - Outside the locked files: `dispatch_process_action` also takes
+    `startTimeTicks`, a string, and rejects with the new kind
+    `ProcessReplaced`. The helper protocol gains `Request::ActionOn { key,
+    action }` and `Response::ProcessReplaced`, both as last variants. The old
+    `Request::Action { pid, action }` stays in its place and is always
+    refused: a helper can outlive an update of the app, and must not read one
+    message as the other.
+- **Why:** a process can exit and its PID be reused between the click and the
+  action, which then hits the wrong process. Only the probe can check the
+  start time right before it acts.
+- **What each probe can promise:**
+  - Linux and the Android helper: signals go through a pidfd, checked after it
+    is opened, so they cannot reach another process. Without pidfds (before
+    Linux 5.3), the check comes right before `kill`. Renice always works that
+    way, because Linux has no renice by pidfd; a gap of microseconds remains.
+  - Windows: the creation time is read from the handle the action uses, so
+    there is no gap.
+- **Breaking:** yes for the Rust API and `dispatch_process_action`. The wire
+  format of frames and the golden fixture do not change.
+- **Status:** OPEN
 
 ---
 

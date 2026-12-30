@@ -65,6 +65,12 @@ pub fn is_permission_denied(err: &anyhow::Error) -> bool {
 // The /proc probe also runs on Android, inside the Tier 2 helper.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod linux;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[cfg_attr(
+    not(all(target_os = "linux", feature = "ebpf")),
+    path = "linux_net_unavailable.rs"
+)]
+mod linux_net;
 #[cfg(target_os = "linux")]
 pub type NativeProbe = linux::LinuxProbe;
 

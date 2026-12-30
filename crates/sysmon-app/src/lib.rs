@@ -42,6 +42,13 @@ pub fn configure_builder_with_config<R: tauri::Runtime>(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     configure_builder(tauri::Builder::default())
-        .run(tauri::generate_context!())
-        .expect("error while running sysmon tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building sysmon tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.collector.shutdown();
+                }
+            }
+        });
 }

@@ -16,14 +16,14 @@ use anyhow::{bail, Context, Result};
 use rustc_hash::FxHashMap;
 use rustix::fs::{openat, Mode, OFlags, RawDir, SeekFrom, CWD};
 
-use super::linux_net::{NetCounters, Traffic};
+use super::linux_net::NetCounters;
 use super::proc_details::read_process_details;
 use super::procfs::{
     self, fill_memory, normalize_state, parse_meminfo, parse_pid_io, parse_pid_stat,
     parse_thermal_millidegrees, parse_uptime, CpuSampler,
 };
 use super::unix_io::read_file;
-use super::{PlatformProbe, ProcessAction};
+use super::{PlatformProbe, ProcessAction, Traffic};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,

@@ -31,7 +31,7 @@ Changes since lock: additive only (below).
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2, 2.1 and 2.2 (Linux) | `feat/linux-ebpf-net` |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2, 2.1 and 2.2 | `feat/windows-etw-net` |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2 and 2.1 | `feat/live-probe-integration` |
 
 ### Worktree recipe
@@ -182,6 +182,15 @@ Template: append below, and never edit someone else's proposal except its
     Linux builds only.
   - `CollectorHandle::capabilities()`, with a `blocking_` twin. The app's
     `get_capabilities` uses it instead of creating a second probe.
+
+- **`feat/windows-etw-net`:**
+  - `has_per_pid_network` is true on Windows when sysmon runs elevated and has
+    the ETW session ([Windows/README.md](Windows/README.md)). It can turn false
+    while running, when another elevated sysmon starts, so read it from each
+    frame.
+  - The `etw` feature of `sysmon-core` is now on by default. It uses
+    `windows-sys`; `ferrisetw` is no longer a dependency.
+  - `CollectorHandle::shutdown()`: call it before the program exits.
 
 ---
 

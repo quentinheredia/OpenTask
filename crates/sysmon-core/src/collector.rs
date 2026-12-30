@@ -22,6 +22,7 @@ use crate::platform::{PlatformProbe, ProcessAction};
 /// Samples kept per time series: 60 seconds at the default 500 ms tick.
 pub const HISTORY_LEN: usize = 120;
 
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 const MIB: f64 = (1u64 << 20) as f64;
 
 #[derive(Debug, Clone)]
@@ -102,6 +103,9 @@ enum Request {
     },
     Capabilities {
         reply: oneshot::Sender<Result<TelemetryCapabilities>>,
+    },
+    Shutdown {
+        reply: mpsc::Sender<()>,
     },
 }
 
@@ -190,6 +194,16 @@ impl CollectorHandle {
         self.request(|reply| Request::Capabilities { reply })?
             .blocking_recv()
             .map_err(|_| collector_stopped())?
+    }
+
+    /// Stops the collector and waits, for a moment at most, until its probe
+    /// has let go of what it holds. Call this before the program exits: a
+    /// Windows trace session outlives the process that started it.
+    pub fn shutdown(&self) {
+        let (reply, stopped) = mpsc::channel();
+        if self.requests.send(Request::Shutdown { reply }).is_ok() {
+            let _ = stopped.recv_timeout(SHUTDOWN_TIMEOUT);
+        }
     }
 
     fn request<T>(
@@ -289,6 +303,11 @@ impl Collector {
                 }
                 Ok(Request::Capabilities { reply }) => {
                     let _ = reply.send(Ok(self.probe.capabilities()));
+                }
+                Ok(Request::Shutdown { reply }) => {
+                    drop(self);
+                    let _ = reply.send(());
+                    return;
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     match self.tick() {

@@ -37,6 +37,19 @@ impl RunningAppProcess {
     }
 }
 
+/// Names a process of the `/proc` probe, run by the Tier 2 helper, the way
+/// Android does. The kernel's own name for an app is the last 15 bytes of its
+/// package; the package itself is its command line.
+pub fn describe_android_process(info: &mut StaticProcessInfo, uid: u32) {
+    info.user = android_user_name(uid);
+    let is_package = info.cmdline.contains('.') && !info.cmdline.contains(['/', ' ']);
+    if is_package {
+        info.name = info.cmdline.clone();
+        let package = info.cmdline.split(':').next().unwrap_or_default();
+        info.group_or_container = Some(package.to_owned());
+    }
+}
+
 /// Android's name for a uid: `u<user>_a<app>` for app uids, the well-known
 /// names for root, system and shell, and the number otherwise.
 pub fn android_user_name(uid: u32) -> String {

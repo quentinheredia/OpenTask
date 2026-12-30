@@ -1,14 +1,12 @@
 //! Android Tier 1 (sandboxed): system metrics from the files an untrusted app
-//! can still read, and tier detection from the privileged helper's socket.
+//! can still read.
 //! Runs on Linux against a fixture root, since Android's `/proc` is Linux's.
 #![cfg(target_os = "linux")]
 
 use std::fs;
-use std::os::linux::net::SocketAddrExt;
-use std::os::unix::net::{SocketAddr, UnixListener};
 use std::path::PathBuf;
 
-use sysmon_core::platform::android_sandbox::{detect_privilege, SandboxReader};
+use sysmon_core::platform::android_sandbox::SandboxReader;
 use sysmon_core::{PrivilegeMode, SystemMetrics};
 
 /// A fake filesystem root: what an Android app sees, minus /proc/stat
@@ -51,6 +49,21 @@ fn memory_uptime_and_the_cpu_thermal_zone_are_read() {
     );
 }
 
+/// SELinux denies apps `/proc/uptime`. That must not cost them the rest.
+#[test]
+fn without_proc_uptime_the_kernel_is_asked() {
+    let root = fixture_root("nouptime");
+    fs::remove_file(root.join("proc/uptime")).unwrap();
+    let mut system = SystemMetrics::default();
+    SandboxReader::new(&root)
+        .unwrap()
+        .poll_system(&mut system)
+        .unwrap();
+
+    assert_ne!(system.uptime_secs, 0);
+    assert_eq!(system.mem_total_bytes, 7_864_320 * 1024);
+}
+
 #[test]
 fn without_proc_stat_there_is_no_per_core_cpu() {
     let root = fixture_root("nostat");
@@ -86,24 +99,4 @@ fn proc_stat_is_used_when_readable() {
     assert!(reader.capabilities().has_system_cpu);
     assert_eq!(system.cpu_total_percent, 50.0);
     assert_eq!(system.cpu_per_core_percent, vec![50.0, 50.0]);
-}
-
-#[test]
-fn no_helper_socket_means_sandboxed() {
-    assert_eq!(
-        detect_privilege(b"sysmon_test_no_helper_here"),
-        PrivilegeMode::AndroidSandboxed
-    );
-}
-
-#[test]
-fn a_listening_helper_socket_means_shizuku_or_adb() {
-    let name = format!("sysmon_test_helper_{}", std::process::id());
-    let addr = SocketAddr::from_abstract_name(name.as_bytes()).unwrap();
-    let _helper = UnixListener::bind_addr(&addr).unwrap();
-
-    assert_eq!(
-        detect_privilege(name.as_bytes()),
-        PrivilegeMode::AndroidShizukuOrAdb
-    );
 }

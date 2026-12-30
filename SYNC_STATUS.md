@@ -31,8 +31,8 @@ Changes since lock: additive only (below).
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2, 2.1 and 2.2 | `feat/windows-etw-net` |
-| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2 and 2.1 | `feat/live-probe-integration` |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2 and 2.1 to 2.3 | `feat/android-packaging` |
+| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2, 2.1 and 2.3 | `feat/android-packaging` |
 
 ### Worktree recipe
 
@@ -191,6 +191,19 @@ Template: append below, and never edit someone else's proposal except its
   - The `etw` feature of `sysmon-core` is now on by default. It uses
     `windows-sys`; `ferrisetw` is no longer a dependency.
   - `CollectorHandle::shutdown()`: call it before the program exits.
+
+- **`feat/android-packaging`:**
+  - The privileged helper listens on TCP `127.0.0.1:47631`
+    (`helper_protocol::HELPER_ADDRESS`), not on the abstract socket
+    `\0sysmon_privileged_helper`. SELinux does not let an app connect to a
+    Unix socket of the shell user (`avc: denied { connectto }`).
+  - `serve(listener, probe, app_uid)` answers only processes of user
+    `app_uid`. `HelperClient::connect` takes an address.
+    `HELPER_SOCKET_NAME`, `helper_socket_display`, `connect_helper` and
+    `detect_privilege` are gone.
+  - The app moves between tiers while it runs, so read the capabilities from
+    each frame.
+  - Messages of the helper protocol and the wire format are unchanged.
 
 ---
 

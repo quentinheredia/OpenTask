@@ -1,5 +1,5 @@
 //! Android Tier 1 (`PrivilegeMode::AndroidSandboxed`): what an untrusted app
-//! can still read, and detection of Tier 2 (the privileged helper).
+//! can still read.
 //!
 //! Since Android 8 an app cannot read `/proc/stat`, and `hidepid=2` hides
 //! other apps' `/proc/[pid]`. `/proc/meminfo`, `/proc/uptime` and the thermal
@@ -19,15 +19,6 @@ use super::procfs::{
 };
 use super::unix_io::read_file;
 use crate::model::{PrivilegeMode, SystemMetrics, TelemetryCapabilities};
-
-/// The privileged helper's abstract socket (`\0sysmon_privileged_helper`).
-pub const HELPER_SOCKET_NAME: &[u8] = b"sysmon_privileged_helper";
-
-/// The socket's name as people write it, `\0sysmon_privileged_helper`, with
-/// a backslash and a zero rather than the NUL byte the kernel sees.
-pub fn helper_socket_display() -> String {
-    format!("\\0{}", String::from_utf8_lossy(HELPER_SOCKET_NAME))
-}
 
 const BUF_BYTES: usize = 16 * 1024;
 /// Thermal zone types that measure the CPU or SoC, in order of preference.
@@ -90,8 +81,11 @@ impl SandboxReader {
         let len = read_file(CWD, &self.meminfo, &mut self.buf).context("reading meminfo")?;
         fill_memory(&parse_meminfo(&self.buf[..len])?, system);
 
-        let len = read_file(CWD, &self.uptime, &mut self.buf).context("reading uptime")?;
-        system.uptime_secs = parse_uptime(&self.buf[..len])?;
+        system.uptime_secs = match read_file(CWD, &self.uptime, &mut self.buf) {
+            Ok(len) => parse_uptime(&self.buf[..len])?,
+            // SELinux keeps the file from apps, but not the system call.
+            Err(_) => rustix::system::sysinfo().uptime as u64,
+        };
 
         system.temp_celsius = self.thermal.as_ref().and_then(|path| {
             let len = read_file(CWD, path, &mut self.buf).ok()?;
@@ -112,27 +106,6 @@ impl SandboxReader {
         }
         Ok(())
     }
-}
-
-/// `AndroidShizukuOrAdb` if the privileged helper answers on its socket,
-/// otherwise `AndroidSandboxed`.
-pub fn detect_privilege(helper_socket_name: &[u8]) -> PrivilegeMode {
-    if connect_helper(helper_socket_name).is_ok() {
-        PrivilegeMode::AndroidShizukuOrAdb
-    } else {
-        PrivilegeMode::AndroidSandboxed
-    }
-}
-
-/// Connects to an abstract Unix socket.
-pub fn connect_helper(name: &[u8]) -> std::io::Result<std::os::unix::net::UnixStream> {
-    #[cfg(target_os = "android")]
-    use std::os::android::net::SocketAddrExt;
-    #[cfg(target_os = "linux")]
-    use std::os::linux::net::SocketAddrExt;
-    use std::os::unix::net::{SocketAddr, UnixStream};
-
-    UnixStream::connect_addr(&SocketAddr::from_abstract_name(name)?)
 }
 
 fn c_path(path: &Path) -> Result<CString> {

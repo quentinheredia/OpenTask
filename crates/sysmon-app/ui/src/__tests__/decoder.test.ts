@@ -12,6 +12,8 @@ describe('decodeSystemSnapshot & TelemetryStore', () => {
     expect(snapshot.processes).toHaveLength(800);
     expect(snapshot.new_static_procs).toHaveLength(800);
     expect(snapshot.dead_keys).toHaveLength(0);
+    expect(snapshot.capabilities.has_system_cpu).toBe(true);
+    expect(snapshot.capabilities.privilege_mode).toBe('StandardUser');
 
     const slot0 = snapshot.processes[0];
     expect(slot0.key.pid).toBe(1000);

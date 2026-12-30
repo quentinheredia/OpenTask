@@ -3,6 +3,7 @@ export function encodeTestSnapshot(options: {
   slot0Cpu: number;
   includeStatic: boolean;
   deadKeys?: Array<{ pid: number; ticks: bigint }>;
+  hasSystemCpu?: boolean;
 }): Uint8Array {
   const chunks: number[] = [];
   const pushU8 = (v: number) => chunks.push(v & 0xff);
@@ -31,13 +32,15 @@ export function encodeTestSnapshot(options: {
   pushU8(0);
   pushU8(0);
   pushU8(1);
+  const hasSystemCpu = options.hasSystemCpu ?? true;
+  pushU8(hasSystemCpu ? 1 : 0);
   pushU32(0);
 
   pushU64(1200);
-  pushF32(33.5);
-  pushU64(2);
-  pushF32(25.0);
-  pushF32(42.0);
+  pushF32(hasSystemCpu ? 33.5 : 0);
+  const cores = hasSystemCpu ? [25.0, 42.0] : [];
+  pushU64(cores.length);
+  cores.forEach(pushF32);
   pushU64(16 * 1024 ** 3);
   pushU64(8 * 1024 ** 3);
   pushU64(8 * 1024 ** 3);

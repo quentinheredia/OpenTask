@@ -58,6 +58,7 @@ fn the_client_lists_processes_served_by_the_helper() {
         client.capabilities().privilege_mode,
         PrivilegeMode::AndroidShizukuOrAdb
     );
+    assert!(client.capabilities().has_system_cpu);
     assert!(system.mem_total_bytes > 0);
     assert!(
         !system.cpu_per_core_percent.is_empty(),

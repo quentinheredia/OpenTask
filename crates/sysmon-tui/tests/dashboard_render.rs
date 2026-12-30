@@ -55,6 +55,7 @@ fn make_mock_800_snapshot() -> SystemSnapshot {
             has_per_pid_network: true,
             has_socket_table: false,
             can_suspend_resume: true,
+            has_system_cpu: true,
             privilege_mode: PrivilegeMode::StandardUser,
         },
         system: SystemMetrics {
@@ -193,4 +194,23 @@ fn live_mock_collector_frame_renders_and_dispatches_actions() {
     app.handle_key(key(KeyCode::Char('t')), Some(&collector));
     app.handle_key(key(KeyCode::Char('K')), Some(&collector));
     app.handle_key(key(KeyCode::Char('y')), Some(&collector));
+}
+
+#[test]
+fn unmeasured_system_cpu_reads_as_not_available_rather_than_idle() {
+    let mut snapshot = make_mock_800_snapshot();
+    snapshot.capabilities.has_system_cpu = false;
+    snapshot.system.cpu_total_percent = 0.0;
+    snapshot.system.cpu_per_core_percent.clear();
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(&snapshot);
+
+    let mut terminal = Terminal::new(TestBackend::new(120, 40)).expect("test terminal builds");
+    terminal
+        .draw(|frame| app.render(frame))
+        .expect("dashboard render succeeds");
+
+    let header = buffer_lines(terminal.backend())[..5].join("\n");
+    assert!(header.contains("CPU n/a"), "{header}");
+    assert!(!header.contains("0.0%"), "{header}");
 }

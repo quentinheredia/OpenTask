@@ -23,6 +23,7 @@ fn sample_snapshot() -> SystemSnapshot {
             has_per_pid_network: false,
             has_socket_table: true,
             can_suspend_resume: true,
+            has_system_cpu: true,
             privilege_mode: PrivilegeMode::ElevatedAdminOrRoot,
         },
         system: SystemMetrics {
@@ -96,6 +97,7 @@ fn ring_buffer_wraps_after_120_samples() {
     }
 
     assert_eq!(ring.write_idx, 5);
+    assert_eq!(ring.filled, HISTORY_LEN, "filled saturates at N");
     assert_eq!(ring.latest(), (HISTORY_LEN + 4) as f32);
     let chronological: Vec<f32> = ring.iter_chronological().collect();
     assert_eq!(chronological.len(), HISTORY_LEN);
@@ -114,6 +116,21 @@ fn ring_buffer_round_trips_through_bincode() {
 
     assert_eq!(decoded.samples, ring.samples);
     assert_eq!(decoded.write_idx, 7);
+    assert_eq!(decoded.filled, 7);
+}
+
+#[test]
+fn a_partly_filled_ring_yields_only_the_samples_it_holds() {
+    let mut ring = MetricRingBuffer::<HISTORY_LEN>::default();
+    assert_eq!(ring.iter_chronological().count(), 0);
+    for i in 1..=10 {
+        ring.push(i as f32);
+    }
+
+    assert_eq!(ring.filled, 10);
+    let chronological: Vec<f32> = ring.iter_chronological().collect();
+    let pushed: Vec<f32> = (1..=10).map(|i| i as f32).collect();
+    assert_eq!(chronological, pushed, "no zeros for time never measured");
 }
 
 #[test]
@@ -128,5 +145,8 @@ fn ring_buffer_rejects_a_sample_count_that_does_not_match_its_length() {
 #[test]
 fn native_probe_is_constructed_on_the_host_without_privileges() {
     let probe = create_native_probe().expect("probe constructs without elevation");
-    let _ = probe.capabilities();
+    // An Android app may be sandboxed away from /proc/stat; the others never are.
+    if cfg!(not(target_os = "android")) {
+        assert!(probe.capabilities().has_system_cpu);
+    }
 }

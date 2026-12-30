@@ -34,6 +34,7 @@ const DEFAULT_CAPS: TelemetryCapabilities = {
   has_per_pid_network: false,
   has_socket_table: false,
   can_suspend_resume: true,
+  has_system_cpu: true,
   privilege_mode: 'StandardUser',
 };
 

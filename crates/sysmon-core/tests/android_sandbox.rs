@@ -59,6 +59,9 @@ fn without_proc_stat_there_is_no_per_core_cpu() {
     reader.poll_system(&mut system).unwrap();
 
     assert!(!reader.has_system_cpu());
+    let capabilities = reader.capabilities();
+    assert!(!capabilities.has_system_cpu);
+    assert_eq!(capabilities.privilege_mode, PrivilegeMode::AndroidSandboxed);
     assert!(system.cpu_per_core_percent.is_empty());
 }
 
@@ -80,6 +83,7 @@ fn proc_stat_is_used_when_readable() {
     reader.poll_system(&mut system).unwrap();
 
     assert!(reader.has_system_cpu());
+    assert!(reader.capabilities().has_system_cpu);
     assert_eq!(system.cpu_total_percent, 50.0);
     assert_eq!(system.cpu_per_core_percent, vec![50.0, 50.0]);
 }

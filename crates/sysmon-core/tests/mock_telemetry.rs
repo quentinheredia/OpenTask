@@ -159,6 +159,24 @@ fn history_records_the_global_cpu_of_each_frame() {
 }
 
 #[test]
+fn history_holds_one_sample_per_frame_not_120() {
+    // Slow ticks so history() is read before the next frame lands.
+    let collector = spawn_collector(CollectorConfig {
+        tick_interval: Duration::from_millis(300),
+        channel_capacity: 4,
+    });
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+    assert!(frame.capabilities.has_system_cpu);
+
+    let history = collector.history();
+    let cpu: Vec<f32> = history.cpu_total_percent.iter_chronological().collect();
+    assert_eq!(cpu, vec![frame.system.cpu_total_percent]);
+    assert_eq!(history.mem_used_percent.filled, 1);
+    assert_eq!(history.top_processes[0].cpu_percent.filled, 1);
+}
+
+#[test]
 fn history_holds_the_eight_busiest_processes_busiest_first() {
     // Slow ticks so history() is read before the next frame lands.
     let collector = spawn_collector(CollectorConfig {

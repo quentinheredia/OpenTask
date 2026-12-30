@@ -113,7 +113,9 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
     let history: sysmon_app::HistoryDto = history_resp
         .deserialize()
         .expect("history dto should deserialize");
-    assert_eq!(history.cpu_total_percent.len(), 120);
+    // 50 ms ticks: only a few frames exist yet, and only those are sent.
+    let samples = history.cpu_total_percent.len();
+    assert!((1..120).contains(&samples), "{samples} samples");
 
     let first_key = snapshot.processes[0].key;
     let proc_hist_resp = invoke_json(

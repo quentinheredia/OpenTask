@@ -5,7 +5,11 @@
 //! caller reads a file into its scratch buffer and passes the bytes in. That
 //! is also why this module compiles on every target, so its tests run anywhere.
 
+use std::net::{IpAddr, SocketAddr};
+
 use thiserror::Error;
+
+use crate::model::{SocketInfo, SocketProtocol, TcpState};
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ProcfsError {
@@ -326,7 +330,80 @@ pub fn parse_status_uid(buf: &[u8]) -> Option<u32> {
 
 // ------------------------------------------------------------- cold path only
 //
-// The functions below allocate. They run once per new process, never per tick.
+// The functions below allocate. They run once per new process, or when a
+// person inspects one, never per tick.
+
+/// The sockets in a `/proc/[pid]/net/{tcp,tcp6,udp,udp6}` file, each with the
+/// inode that `/proc/[pid]/fd` links name. Rows that do not parse (the header)
+/// are skipped.
+pub fn parse_net_sockets(buf: &[u8], protocol: SocketProtocol) -> Vec<(u64, SocketInfo)> {
+    let has_state = matches!(protocol, SocketProtocol::Tcp | SocketProtocol::Tcp6);
+    lines(buf)
+        .filter_map(|line| {
+            // sl local remote st tx:rx tr:when retrnsmt uid timeout inode
+            let mut parts = fields(line).skip(1);
+            let local = parse_net_address(parts.next()?)?;
+            let remote = parse_net_address(parts.next()?)?;
+            let state = parts.next()?;
+            let inode = parse_u64(parts.nth(5)?)?;
+            let connected = remote.port() != 0 || !remote.ip().is_unspecified();
+            Some((
+                inode,
+                SocketInfo {
+                    protocol,
+                    local_addr: local.to_string(),
+                    remote_addr: connected.then(|| remote.to_string()),
+                    state: if has_state {
+                        Some(tcp_state(parse_hex(state)?))
+                    } else {
+                        None
+                    },
+                },
+            ))
+        })
+        .collect()
+}
+
+fn parse_hex(digits: &[u8]) -> Option<u32> {
+    u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+}
+
+/// `0100007F:1F90`: the address as 32-bit words in host byte order, then the
+/// port as a plain number.
+fn parse_net_address(text: &[u8]) -> Option<SocketAddr> {
+    let colon = text.iter().position(|&b| b == b':')?;
+    let port = u16::try_from(parse_hex(&text[colon + 1..])?).ok()?;
+    let mut words = text[..colon].chunks(8).map(parse_hex);
+    let ip = match colon {
+        8 => IpAddr::from(words.next()??.to_ne_bytes()),
+        32 => {
+            let mut octets = [0u8; 16];
+            for (index, word) in words.enumerate() {
+                octets[index * 4..][..4].copy_from_slice(&word?.to_ne_bytes());
+            }
+            IpAddr::from(octets)
+        }
+        _ => return None,
+    };
+    Some(SocketAddr::new(ip, port))
+}
+
+/// Linux's `TCP_*` numbers (include/net/tcp_states.h).
+fn tcp_state(kernel_state: u32) -> TcpState {
+    match kernel_state {
+        1 => TcpState::Established,
+        2 => TcpState::SynSent,
+        3 | 12 => TcpState::SynReceived,
+        4 => TcpState::FinWait1,
+        5 => TcpState::FinWait2,
+        6 => TcpState::TimeWait,
+        8 => TcpState::CloseWait,
+        9 => TcpState::LastAck,
+        10 => TcpState::Listen,
+        11 => TcpState::Closing,
+        _ => TcpState::Closed,
+    }
+}
 
 /// The user name for `uid` in an `/etc/passwd` file.
 pub fn parse_passwd_name(passwd: &[u8], uid: u32) -> Option<&[u8]> {

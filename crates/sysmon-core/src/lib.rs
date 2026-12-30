@@ -16,7 +16,8 @@ pub use collector::{
     spawn_collector, CollectorConfig, CollectorHandle, CollectorHistory, ProcessHistory,
 };
 pub use model::{
-    MetricRingBuffer, Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo,
-    SystemMetrics, SystemSnapshot, TelemetryCapabilities,
+    MetricRingBuffer, Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, SocketInfo,
+    SocketProtocol, StaticProcessInfo, SystemMetrics, SystemSnapshot, TcpState,
+    TelemetryCapabilities, ThreadInfo,
 };
 pub use platform::ProcessAction;

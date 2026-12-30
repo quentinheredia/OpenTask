@@ -16,6 +16,7 @@ function bridgeSending(bytes: Uint8Array): TelemetryBridge {
     getCapabilities: () => Promise.reject(new Error('not used')),
     getStaticCatalog: () => Promise.resolve([]),
     getHistory: () => Promise.resolve({ cpu_total_percent: [], mem_used_percent: [50] }),
+    getProcessDetails: () => Promise.reject(new Error('not used')),
     subscribeTelemetry: (onFrame) => {
       onFrame(bytes);
       return Promise.resolve(() => undefined);

@@ -1,10 +1,13 @@
+import type { ProcessDetailsState } from '../hooks/useProcessDetails';
 import type { MergedProcessRow, ProcessActionCommand } from '../ipc/types';
 import { formatBytes, formatRate, stateLabel } from '../utils/format';
+import { ProcessDetailsPanel } from './ProcessDetailsPanel';
 import { SparklineCanvas } from './SparklineCanvas';
 
 interface InspectorDrawerProps {
   row: MergedProcessRow | null;
   hasPerPidNet: boolean;
+  details: ProcessDetailsState;
   onAction: (pid: number, action: ProcessActionCommand) => void;
   onClose: () => void;
 }
@@ -12,6 +15,7 @@ interface InspectorDrawerProps {
 export function InspectorDrawer({
   row,
   hasPerPidNet,
+  details,
   onAction,
   onClose,
 }: InspectorDrawerProps) {
@@ -98,13 +102,9 @@ export function InspectorDrawer({
             {row.cmdline || row.exePath || 'n/a'}
           </span>
         </div>
-        <div className="inspector-kv">
-          <span className="inspector-kv__label">Open Sockets & Thread Breakdown</span>
-          <span className="muted">
-            Not available yet ({row.threadCount} threads total)
-          </span>
-        </div>
       </div>
+
+      <ProcessDetailsPanel state={details} />
     </aside>
   );
 }

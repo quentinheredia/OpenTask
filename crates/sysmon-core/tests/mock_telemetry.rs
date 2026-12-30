@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use sysmon_core::{
     spawn_collector, CollectorConfig, CollectorHandle, ProcessAction, ProcessKey, SystemSnapshot,
+    TcpState,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -218,4 +219,41 @@ fn any_live_process_has_a_cpu_history() {
             start_time_ticks: 1
         })
         .is_none());
+}
+
+#[test]
+fn process_details_are_deterministic_and_match_the_frame() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+    assert!(frame.capabilities.has_socket_table);
+    let process = frame.processes[5];
+
+    let details = collector
+        .blocking_fetch_process_details(process.key)
+        .expect("a live process has details");
+    assert_eq!(details.threads.len(), process.thread_count as usize);
+    let sockets = details.sockets.clone().expect("the mock has sockets");
+    assert!(sockets.iter().any(|s| s.state == Some(TcpState::Listen)));
+    assert!(sockets.iter().any(|s| s.remote_addr.is_some()));
+
+    let again = fast_collector();
+    let mut rx = again.subscribe();
+    let same = next_frame(&mut rx).processes[5].key;
+    assert_eq!(
+        again.blocking_fetch_process_details(same).unwrap(),
+        details,
+        "two mocks agree"
+    );
+}
+
+#[test]
+fn details_of_an_exited_process_are_an_error() {
+    let collector = fast_collector();
+    assert!(collector
+        .blocking_fetch_process_details(ProcessKey {
+            pid: 1000,
+            start_time_ticks: 1
+        })
+        .is_err());
 }

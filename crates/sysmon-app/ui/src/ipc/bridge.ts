@@ -5,6 +5,7 @@ import type {
   HistoryPayload,
   ProcessActionCommand,
   ProcessDelta,
+  ProcessDetails,
   StaticProcessInfo,
   TelemetryCapabilities,
 } from './types';
@@ -19,6 +20,7 @@ export interface TelemetryBridge {
     pid: number,
     startTimeTicks: bigint,
   ): Promise<import('./types').ProcessHistoryDto | null>;
+  getProcessDetails(pid: number, startTimeTicks: bigint): Promise<ProcessDetails>;
   subscribeTelemetry(onFrame: (bytes: Uint8Array) => void): Promise<() => void>;
   dispatchProcessAction(pid: number, action: ProcessActionCommand): Promise<void>;
 }
@@ -62,7 +64,14 @@ export const tauriBridge: TelemetryBridge = {
   ): Promise<import('./types').ProcessHistoryDto | null> {
     return invoke<import('./types').ProcessHistoryDto | null>('get_process_history', {
       pid,
-      startTimeTicks: Number(startTimeTicks),
+      startTimeTicks: startTimeTicks.toString(),
+    });
+  },
+
+  async getProcessDetails(pid: number, startTimeTicks: bigint): Promise<ProcessDetails> {
+    return invoke<ProcessDetails>('get_process_details', {
+      pid,
+      startTimeTicks: startTimeTicks.toString(),
     });
   },
 
@@ -85,6 +94,26 @@ export const tauriBridge: TelemetryBridge = {
     await invoke('dispatch_process_action', { pid, action });
   },
 };
+
+/** Made-up inspector data for running Vite outside Tauri. */
+export function createBrowserMockDetails(pid: number): ProcessDetails {
+  return {
+    sockets: [
+      { protocol: 'Tcp', local_addr: `127.0.0.1:${20_000 + pid}`, remote_addr: null, state: 'Listen' },
+      {
+        protocol: 'Tcp',
+        local_addr: `192.0.2.1:${30_000 + pid}`,
+        remote_addr: '198.51.100.7:443',
+        state: 'Established',
+      },
+    ],
+    threads: Array.from({ length: 1 + (pid % 16) }, (_, index) => ({
+      tid: pid * 100 + index,
+      state_code: 83,
+      cpu_time_ms: Math.round(9_000 / (index + 1)),
+    })),
+  };
+}
 
 /**
  * Deterministic standalone-browser mock generator used only when running Vite outside Tauri.
@@ -147,7 +176,7 @@ export function createBrowserMockSnapshot(
     capabilities: {
       can_read_all_processes: true,
       has_per_pid_network: false,
-      has_socket_table: false,
+      has_socket_table: true,
       can_suspend_resume: true,
       has_system_cpu: true,
       privilege_mode: 'StandardUser',

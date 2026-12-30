@@ -18,7 +18,7 @@ const PRIVILEGE_MODES: readonly PrivilegeMode[] = [
 const TEXT_DECODER = new TextDecoder('utf-8');
 const U64_MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
-export function makeProcessKeyString(pid: number, startTimeTicks: bigint | number): string {
+export function makeProcessKeyString(pid: number, startTimeTicks: bigint | string): string {
   return `${pid}-${startTimeTicks.toString()}`;
 }
 

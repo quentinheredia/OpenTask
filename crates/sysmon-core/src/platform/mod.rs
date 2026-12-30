@@ -1,7 +1,8 @@
 //! The probe every OS implements, and compile-time routing to the host's probe.
 
 use crate::model::{
-    Pid, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics, TelemetryCapabilities,
+    Pid, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
+    TelemetryCapabilities,
 };
 use anyhow::Result;
 
@@ -12,6 +13,8 @@ pub mod procfs;
 pub mod android_sandbox;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod helper_protocol;
+#[cfg(any(target_os = "linux", target_os = "android"))]
+mod proc_details;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod unix_io;
 
@@ -39,6 +42,10 @@ pub trait PlatformProbe: Send {
     /// Cold path: executed ONLY when a new ProcessKey is encountered.
     fn fetch_static_process_info(&mut self, key: ProcessKey) -> Result<StaticProcessInfo>;
 
+    /// Cold path: executed ONLY when a person inspects a process. An error if
+    /// that process instance has exited.
+    fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails>;
+
     /// Dispatch OS signal / Win32 API / Android control action.
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()>;
 }
@@ -54,6 +61,8 @@ pub type NativeProbe = linux::LinuxProbe;
 
 #[cfg(target_os = "windows")]
 pub mod windows;
+#[cfg(target_os = "windows")]
+mod windows_sockets;
 #[cfg(target_os = "windows")]
 pub type NativeProbe = windows::WindowsProbe;
 

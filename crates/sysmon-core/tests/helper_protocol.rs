@@ -71,6 +71,10 @@ fn the_client_lists_processes_served_by_the_helper() {
 
     let info = client.fetch_static_process_info(me.key).unwrap();
     assert!(info.name.starts_with("helper_protoco"), "{}", info.name);
+
+    let details = client.fetch_process_details(me.key).unwrap();
+    assert!(!details.threads.is_empty());
+    assert!(details.sockets.is_some(), "the helper runs as this user");
 }
 
 #[test]

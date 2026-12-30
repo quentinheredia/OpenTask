@@ -11,8 +11,8 @@ use std::f64::consts::TAU;
 use anyhow::{bail, Result};
 
 use crate::model::{
-    Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
-    TelemetryCapabilities,
+    Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, SocketInfo, SocketProtocol,
+    StaticProcessInfo, SystemMetrics, TcpState, TelemetryCapabilities, ThreadInfo,
 };
 use crate::platform::{PlatformProbe, ProcessAction};
 
@@ -196,12 +196,41 @@ fn respawn(slot: &mut Slot, tick: u64, index: usize) {
     slot.suspended = false;
 }
 
+/// A listener, a connection to a documentation address (RFC 5737), and for
+/// every third slot a UDP socket.
+fn mock_sockets(index: usize) -> Vec<SocketInfo> {
+    let listen_port = 20_000 + index;
+    let mut sockets = vec![
+        SocketInfo {
+            protocol: SocketProtocol::Tcp,
+            local_addr: format!("127.0.0.1:{listen_port}"),
+            remote_addr: None,
+            state: Some(TcpState::Listen),
+        },
+        SocketInfo {
+            protocol: SocketProtocol::Tcp,
+            local_addr: format!("192.0.2.1:{}", 40_000 + index),
+            remote_addr: Some(format!("198.51.100.{}:443", 1 + index % 254)),
+            state: Some(TcpState::Established),
+        },
+    ];
+    if index.is_multiple_of(3) {
+        sockets.push(SocketInfo {
+            protocol: SocketProtocol::Udp6,
+            local_addr: format!("[::]:{listen_port}"),
+            remote_addr: None,
+            state: None,
+        });
+    }
+    sockets
+}
+
 impl PlatformProbe for MockProbe {
     fn capabilities(&self) -> TelemetryCapabilities {
         TelemetryCapabilities {
             can_read_all_processes: true,
             has_per_pid_network: true,
-            has_socket_table: false,
+            has_socket_table: true,
             can_suspend_resume: true,
             has_system_cpu: true,
             privilege_mode: PrivilegeMode::StandardUser,
@@ -246,6 +275,27 @@ impl PlatformProbe for MockProbe {
             exe_path,
             user: USERS[index % USERS.len()].to_owned(),
             group_or_container: GROUPS[index % GROUPS.len()].map(str::to_owned),
+        })
+    }
+
+    fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {
+        let slots = self.slots.borrow();
+        let Some((index, slot)) = Self::slot_index(key.pid)
+            .map(|index| (index, slots[index]))
+            .filter(|(_, slot)| slot.alive && slot.start_time_ticks == key.start_time_ticks)
+        else {
+            bail!("mock process {key:?} has exited");
+        };
+        let delta = self.delta(index, &slot, self.spiking_slot());
+        Ok(ProcessDetails {
+            sockets: Some(mock_sockets(index)),
+            threads: (0..delta.thread_count)
+                .map(|thread| ThreadInfo {
+                    tid: key.pid * 100 + thread,
+                    state_code: if thread == 0 { delta.state_code } else { b'S' },
+                    cpu_time_ms: u64::from(delta.thread_count - thread) * 1_250,
+                })
+                .collect(),
         })
     }
 

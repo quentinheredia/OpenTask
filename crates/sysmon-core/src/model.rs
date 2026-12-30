@@ -149,6 +149,60 @@ mod f32_array {
     }
 }
 
+/// What the inspector shows for one process. Fetched on request
+/// (`CollectorHandle::fetch_process_details`), never part of a frame.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProcessDetails {
+    /// `None` when the OS will not say (another user's process on Linux
+    /// without root), which is not the same as having no sockets.
+    pub sockets: Option<Vec<SocketInfo>>,
+    /// Most CPU time first.
+    pub threads: Vec<ThreadInfo>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SocketProtocol {
+    Tcp,
+    Tcp6,
+    Udp,
+    Udp6,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TcpState {
+    Listen,
+    SynSent,
+    SynReceived,
+    Established,
+    FinWait1,
+    FinWait2,
+    CloseWait,
+    Closing,
+    LastAck,
+    TimeWait,
+    Closed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SocketInfo {
+    pub protocol: SocketProtocol,
+    /// `127.0.0.1:8080` or `[::1]:8080`.
+    pub local_addr: String,
+    /// `None` when the socket is not connected to a peer.
+    pub remote_addr: Option<String>,
+    /// `None` for UDP.
+    pub state: Option<TcpState>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThreadInfo {
+    pub tid: u32,
+    /// As in `ProcessDelta::state_code`.
+    pub state_code: u8,
+    /// User plus kernel time since the thread started.
+    pub cpu_time_ms: u64,
+}
+
 /// Complete payload dispatched to the UI channel.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemSnapshot {

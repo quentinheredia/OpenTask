@@ -23,7 +23,7 @@ Changes in `v0.20-contract-v2`, both breaking on the wire:
 - `TelemetryCapabilities` gains `has_system_cpu: bool` between
   `can_suspend_resume` and `privilege_mode` (SCHEMA_PROPOSAL-3).
 
-Changes since lock: none.
+Changes since lock: additive only (`feat/process-inspector`, below).
 
 ---
 
@@ -31,8 +31,8 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done | `ci/cargo-matrix` |
-| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5) | `feat/terminal-dashboard` (tag in `git tag`) |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 task 1.2 | `feat/process-inspector` |
+| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 task 1.2 | `feat/process-inspector` |
 
 ### Worktree recipe
 
@@ -115,7 +115,8 @@ Template: append below, and never edit someone else's proposal except its
   Breakdown panels with nothing to show. Until then they read "Not available
   yet".
 - **Breaking:** no, if added as a new probe method plus a new collector query.
-- **Status:** OPEN
+- **Status:** ACCEPTED by the owner, 2026-12-30 (`feat/process-inspector`); see
+  *Additive changes*.
 
 ### SCHEMA_PROPOSAL-3: say when system CPU is not measured
 - **From:** Agent A, 2026-11-13
@@ -148,6 +149,18 @@ Template: append below, and never edit someone else's proposal except its
 - **Agent A, `feat/android-system-metrics`:** `PrivilegeMode` derives
   `PartialEq` and `Eq`. This changes no fields and does not change the wire
   format.
+- **`feat/process-inspector` (SCHEMA_PROPOSAL-2):**
+  - `PlatformProbe::fetch_process_details(key)` and
+    `CollectorHandle::fetch_process_details(key)` (with a `blocking_` twin)
+    return `ProcessDetails { sockets, threads }`. It is a cold-path query and
+    never part of a frame.
+  - `sockets: Option<Vec<SocketInfo>>` is `None` when the OS will not say:
+    another user's process on Linux without root. `[]` means it has none.
+  - `ThreadInfo::cpu_time_ms` is in milliseconds on every OS, not in the
+    OS's own ticks.
+  - `has_socket_table` is now true on Linux, on Windows and in the mock.
+  - Over JSON, start times are strings (`get_process_details`,
+    `get_process_history`, `get_history`): a Windows FILETIME exceeds 2^53.
 
 ---
 

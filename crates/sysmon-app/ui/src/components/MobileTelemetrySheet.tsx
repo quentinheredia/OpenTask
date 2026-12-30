@@ -1,10 +1,13 @@
+import type { ProcessDetailsState } from '../hooks/useProcessDetails';
 import type { MergedProcessRow, ProcessActionCommand } from '../ipc/types';
 import { formatBytes, formatRate, stateLabel } from '../utils/format';
+import { ProcessDetailsPanel } from './ProcessDetailsPanel';
 import { SparklineCanvas } from './SparklineCanvas';
 
 interface MobileTelemetrySheetProps {
   row: MergedProcessRow | null;
   hasPerPidNet: boolean;
+  details: ProcessDetailsState;
   onAction: (pid: number, action: ProcessActionCommand) => void;
   onClose: () => void;
 }
@@ -12,6 +15,7 @@ interface MobileTelemetrySheetProps {
 export function MobileTelemetrySheet({
   row,
   hasPerPidNet,
+  details,
   onAction,
   onClose,
 }: MobileTelemetrySheetProps) {
@@ -63,11 +67,9 @@ export function MobileTelemetrySheet({
               {hasPerPidNet ? formatRate(row.netRxBps + row.netTxBps) : 'n/a'}
             </span>
           </div>
-          <div className="inspector-kv">
-            <span className="inspector-kv__label">Sockets & Threads</span>
-            <span className="muted">Not available yet ({row.threadCount} threads)</span>
-          </div>
         </div>
+
+        <ProcessDetailsPanel state={details} />
 
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button

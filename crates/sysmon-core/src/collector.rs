@@ -14,8 +14,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::model::{
-    MetricRingBuffer, Pid, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
-    SystemSnapshot,
+    MetricRingBuffer, Pid, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo,
+    SystemMetrics, SystemSnapshot,
 };
 use crate::platform::{PlatformProbe, ProcessAction};
 
@@ -89,17 +89,24 @@ struct Shared {
     histories: Mutex<Histories>,
 }
 
-struct ActionRequest {
-    pid: Pid,
-    action: ProcessAction,
-    reply: oneshot::Sender<Result<()>>,
+/// Work for the collector thread, which owns the probe.
+enum Request {
+    Action {
+        pid: Pid,
+        action: ProcessAction,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    Details {
+        key: ProcessKey,
+        reply: oneshot::Sender<Result<ProcessDetails>>,
+    },
 }
 
 /// Cheap to clone. The collector thread stops once every handle is dropped.
 #[derive(Clone)]
 pub struct CollectorHandle {
     frames: broadcast::Sender<Arc<SystemSnapshot>>,
-    actions: mpsc::Sender<ActionRequest>,
+    requests: mpsc::Sender<Request>,
     shared: Arc<Shared>,
 }
 
@@ -138,7 +145,7 @@ impl CollectorHandle {
 
     /// Runs `action` on the collector thread and resolves with the probe's result.
     pub async fn dispatch_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        self.send_action(pid, action)?
+        self.request(|reply| Request::Action { pid, action, reply })?
             .await
             .map_err(|_| collector_stopped())?
     }
@@ -146,19 +153,34 @@ impl CollectorHandle {
     /// `dispatch_action` for callers outside an async runtime. Panics if
     /// called from inside one (tokio's `blocking_recv` rule).
     pub fn blocking_dispatch_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        self.send_action(pid, action)?
+        self.request(|reply| Request::Action { pid, action, reply })?
             .blocking_recv()
             .map_err(|_| collector_stopped())?
     }
 
-    fn send_action(
+    /// Open sockets and threads of one process, read now. An error if that
+    /// process instance has exited.
+    pub async fn fetch_process_details(&self, key: ProcessKey) -> Result<ProcessDetails> {
+        self.request(|reply| Request::Details { key, reply })?
+            .await
+            .map_err(|_| collector_stopped())?
+    }
+
+    /// `fetch_process_details` for callers outside an async runtime. Panics
+    /// if called from inside one, as `blocking_dispatch_action` does.
+    pub fn blocking_fetch_process_details(&self, key: ProcessKey) -> Result<ProcessDetails> {
+        self.request(|reply| Request::Details { key, reply })?
+            .blocking_recv()
+            .map_err(|_| collector_stopped())?
+    }
+
+    fn request<T>(
         &self,
-        pid: Pid,
-        action: ProcessAction,
-    ) -> Result<oneshot::Receiver<Result<()>>> {
+        build: impl FnOnce(oneshot::Sender<Result<T>>) -> Request,
+    ) -> Result<oneshot::Receiver<Result<T>>> {
         let (reply, response) = oneshot::channel();
-        self.actions
-            .send(ActionRequest { pid, action, reply })
+        self.requests
+            .send(build(reply))
             .map_err(|_| collector_stopped())?;
         Ok(response)
     }
@@ -178,18 +200,20 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// the synthetic 800-process mock; otherwise it uses the host's native probe.
 pub fn spawn_collector(config: CollectorConfig) -> CollectorHandle {
     let (frames, _) = broadcast::channel(config.channel_capacity.max(1));
-    let (actions, action_rx) = mpsc::channel();
+    let (requests, request_rx) = mpsc::channel();
     let shared = Arc::new(Shared::default());
 
     let handle = CollectorHandle {
         frames: frames.clone(),
-        actions,
+        requests,
         shared: Arc::clone(&shared),
     };
     thread::Builder::new()
         .name("sysmon-collector".into())
         .spawn(move || match create_probe() {
-            Ok(probe) => Collector::new(probe, frames, shared).run(config.tick_interval, action_rx),
+            Ok(probe) => {
+                Collector::new(probe, frames, shared).run(config.tick_interval, request_rx)
+            }
             Err(err) => tracing::error!("no telemetry probe could be created: {err:#}"),
         })
         .expect("the OS can spawn the collector thread");
@@ -233,15 +257,17 @@ impl Collector {
         }
     }
 
-    /// Ticks every `interval`, running actions as they arrive in between.
-    fn run(mut self, interval: Duration, actions: mpsc::Receiver<ActionRequest>) {
+    /// Ticks every `interval`, serving requests as they arrive in between.
+    fn run(mut self, interval: Duration, requests: mpsc::Receiver<Request>) {
         let mut next_tick = Instant::now() + interval;
         loop {
             let wait = next_tick.saturating_duration_since(Instant::now());
-            match actions.recv_timeout(wait) {
-                Ok(request) => {
-                    let result = self.probe.execute_action(request.pid, request.action);
-                    let _ = request.reply.send(result);
+            match requests.recv_timeout(wait) {
+                Ok(Request::Action { pid, action, reply }) => {
+                    let _ = reply.send(self.probe.execute_action(pid, action));
+                }
+                Ok(Request::Details { key, reply }) => {
+                    let _ = reply.send(self.probe.fetch_process_details(key));
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     match self.tick() {

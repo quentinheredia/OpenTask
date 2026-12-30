@@ -48,6 +48,19 @@ export function formatUptime(secs: number): string {
   return `${mins}m ${rem}s`;
 }
 
+/** Accumulated CPU time: `0.04s`, `1m 1.5s`, `3h 12m`. */
+export function formatCpuTime(ms: number): string {
+  const totalSeconds = ms / 1000;
+  if (totalSeconds < 60) {
+    return `${totalSeconds.toFixed(2)}s`;
+  }
+  const minutes = Math.floor(totalSeconds / 60);
+  if (minutes < 60) {
+    return `${minutes}m ${(totalSeconds % 60).toFixed(1)}s`;
+  }
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
 export function stateLabel(stateChar: string): string {
   switch (stateChar) {
     case 'R':

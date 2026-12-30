@@ -15,14 +15,19 @@ fn main() {
     }
 
     embed_windows_test_manifest();
-    tauri_build::build();
+    let windows = tauri_build::WindowsAttributes::new().app_manifest(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../Windows/packaging/sysmon.manifest"
+    )));
+    tauri_build::try_build(tauri_build::Attributes::new().windows_attributes(windows))
+        .expect("tauri_build failed");
 }
 
-/// Tauri needs version 6 of the Windows common controls, which a program asks
-/// for in its manifest. `tauri_build` embeds one in the app but not in the
-/// integration tests, which then fail to start (STATUS_ENTRYPOINT_NOT_FOUND).
+/// `tauri_build` embeds the manifest in the app but not in the integration
+/// tests, which fail to start without version 6 of the Windows common
+/// controls (STATUS_ENTRYPOINT_NOT_FOUND).
 fn embed_windows_test_manifest() {
-    const MANIFEST: &str = "tests/windows-test.manifest";
+    const MANIFEST: &str = "../../Windows/packaging/sysmon.manifest";
     println!("cargo:rerun-if-changed={MANIFEST}");
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
         return;

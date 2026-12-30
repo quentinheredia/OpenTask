@@ -1,0 +1,43 @@
+#!/bin/sh
+# Lets the installed sysmon see more without running it as root:
+#
+#   pkexec /usr/libexec/sysmon/sysmon-privileges grant
+#   pkexec /usr/libexec/sysmon/sysmon-privileges revoke
+#   /usr/libexec/sysmon/sysmon-privileges status
+#
+# `grant` applies to every user who can start sysmon, until `revoke` or the
+# next update of the package. See Linux/README.md for what it gives away.
+set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+
+# Fixed, because this runs as root for whoever polkit lets through.
+app=/usr/bin/sysmon-app
+# Load the eBPF program (bpf, perfmon), and read other users' exe links (ptrace).
+capabilities=cap_bpf,cap_perfmon,cap_sys_ptrace=ep
+
+die() {
+    echo "sysmon-privileges: $*" >&2
+    exit 1
+}
+need_root() { [ "$(id -u)" = 0 ] || die "$1 needs root: pkexec $0 $1"; }
+
+[ $# = 1 ] || die "usage: sysmon-privileges grant | revoke | status"
+[ -f "$app" ] && [ ! -L "$app" ] || die "$app is not installed"
+case $1 in
+grant)
+    need_root grant
+    setcap "$capabilities" "$app"
+    echo "granted; restart sysmon"
+    ;;
+revoke)
+    need_root revoke
+    [ -z "$(getcap "$app")" ] || setcap -r "$app"
+    echo "revoked; restart sysmon"
+    ;;
+status)
+    held=$(getcap "$app")
+    echo "${held:-$app: no extra privileges}"
+    ;;
+*) die "usage: sysmon-privileges grant | revoke | status" ;;
+esac

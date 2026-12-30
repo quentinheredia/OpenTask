@@ -2,7 +2,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use serde_json::json;
-use sysmon_core::{StaticProcessInfo, SystemSnapshot};
+use sysmon_core::{ProcessDetails, StaticProcessInfo, SystemSnapshot};
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponseBody};
 
 fn local_url() -> tauri::Url {
@@ -117,17 +117,46 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
     let samples = history.cpu_total_percent.len();
     assert!((1..120).contains(&samples), "{samples} samples");
 
-    let first_key = snapshot.processes[0].key;
+    // Live, the test process is the one whose details are always readable.
+    let first_key = snapshot
+        .processes
+        .iter()
+        .find(|p| p.key.pid == std::process::id())
+        .unwrap_or(&snapshot.processes[0])
+        .key;
+    // Start times go over JSON as strings: a Windows FILETIME exceeds 2^53.
+    let start_time = first_key.start_time_ticks.to_string();
     let proc_hist_resp = invoke_json(
         &webview,
         "get_process_history",
-        json!({ "pid": first_key.pid, "startTimeTicks": first_key.start_time_ticks }),
+        json!({ "pid": first_key.pid, "startTimeTicks": start_time }),
     )
     .expect("get_process_history should succeed");
     let proc_hist: Option<sysmon_app::ProcessHistoryDto> = proc_hist_resp
         .deserialize()
         .expect("process history should deserialize");
-    assert!(proc_hist.is_some());
+    let proc_hist = proc_hist.expect("a live process has a history");
+    assert_eq!(proc_hist.key.start_time_ticks, start_time);
+
+    let details: ProcessDetails = invoke_json(
+        &webview,
+        "get_process_details",
+        json!({ "pid": first_key.pid, "startTimeTicks": start_time }),
+    )
+    .expect("get_process_details should succeed")
+    .deserialize()
+    .expect("process details should deserialize");
+    assert!(!details.threads.is_empty());
+    if cfg!(feature = "mock-telemetry") {
+        assert!(!details.sockets.expect("the mock has sockets").is_empty());
+    }
+
+    let exited = invoke_json(
+        &webview,
+        "get_process_details",
+        json!({ "pid": first_key.pid, "startTimeTicks": "1" }),
+    );
+    assert!(exited.is_err(), "another start time is another process");
 }
 
 #[cfg(feature = "mock-telemetry")]

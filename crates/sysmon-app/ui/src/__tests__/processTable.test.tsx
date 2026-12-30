@@ -86,7 +86,7 @@ describe('ProcessTable virtualization, grouping & InspectorDrawer', () => {
     expect(screen.getAllByTestId('process-row')).toHaveLength(3);
   });
 
-  it('shows Not available yet for sockets/threads and dispatches Freeze/Kill actions in InspectorDrawer', () => {
+  it('dispatches Freeze/Kill actions in InspectorDrawer', () => {
     const [row] = makeRows(1, 0);
     const onAction = vi.fn();
     const onClose = vi.fn();
@@ -95,12 +95,12 @@ describe('ProcessTable virtualization, grouping & InspectorDrawer', () => {
       <InspectorDrawer
         row={row}
         hasPerPidNet={false}
+        details={{ status: 'loading' }}
         onAction={onAction}
         onClose={onClose}
       />,
     );
 
-    expect(screen.getByText(/Not available yet/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Freeze/i }));
     expect(onAction).toHaveBeenCalledWith(row.pid, 'suspend');
     fireEvent.click(screen.getByRole('button', { name: /Force Kill/i }));

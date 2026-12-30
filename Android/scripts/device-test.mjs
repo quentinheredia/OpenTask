@@ -91,8 +91,9 @@ const filter = (text) =>
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
 
-function expectText(seen, text) {
-  if (!seen.text.includes(text)) throw new Error(`"${text}" is not on screen:\n${seen.text.slice(0, 2000)}`);
+/** Names arrive just after the first frame; until then a row reads "pid-123". */
+async function expectText(text) {
+  await until(`"${text}" on screen`, async () => (await ui()).text.includes(text), 20);
   console.log(`ok: "${text}" is on screen`);
 }
 
@@ -108,7 +109,8 @@ try {
   adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
 
   // Tier 1: sysmon's own process, named by ActivityManager.
-  expectText(await expectTier(SANDBOXED, 1, 3), APP);
+  await expectTier(SANDBOXED, 1, 3);
+  await expectText(APP);
 
   const live = await inPage(
     `(() => {
@@ -124,8 +126,7 @@ try {
   await expectTier(HELPER, 30);
   // Only the rows in view exist, so look for another app with the filter.
   await filter('com.android.systemui');
-  await until('System UI in the list', async () => (await ui()).text.includes('com.android.systemui'), 20);
-  console.log('ok: System UI is listed by its whole package name');
+  await expectText('com.android.systemui');
   screenshot('system-ui');
   await filter('');
 

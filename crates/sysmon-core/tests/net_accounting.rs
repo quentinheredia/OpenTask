@@ -242,8 +242,11 @@ fn the_probe_started_last_measures_and_the_earlier_one_says_it_no_longer_does() 
     std::thread::sleep(SETTLE);
     assert!(!first.probe.capabilities().has_per_pid_network);
 
-    // Dropping the first leaves the second's session alone.
-    drop(first);
+    // Dropping the first leaves the second's session alone. Keep the lock, or
+    // the next test's probe would take the session.
+    let Meter { probe, _alone, .. } = first;
+    drop(probe);
     std::thread::sleep(SETTLE);
     assert!(second.capabilities().has_per_pid_network);
+    drop(second);
 }

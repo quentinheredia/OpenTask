@@ -124,6 +124,7 @@ function decodeCapabilities(reader: BincodeReader): TelemetryCapabilities {
   const has_per_pid_network = reader.readBool();
   const has_socket_table = reader.readBool();
   const can_suspend_resume = reader.readBool();
+  const has_system_cpu = reader.readBool();
   const modeIndex = reader.readU32();
   const privilege_mode = PRIVILEGE_MODES[modeIndex];
   if (!privilege_mode) {
@@ -134,6 +135,7 @@ function decodeCapabilities(reader: BincodeReader): TelemetryCapabilities {
     has_per_pid_network,
     has_socket_table,
     can_suspend_resume,
+    has_system_cpu,
     privilege_mode,
   };
 }

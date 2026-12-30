@@ -14,6 +14,7 @@ function makeFrame(index: number): DecodedSystemSnapshot {
       has_per_pid_network: false,
       has_socket_table: false,
       can_suspend_resume: true,
+      has_system_cpu: true,
       privilege_mode: 'StandardUser',
     },
     system: {
@@ -118,6 +119,20 @@ describe('TimeTravelScrubber', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Live' }));
     expect(screen.getByTestId('shown-cpu')).toHaveTextContent('130');
+  });
+
+  it('goes back no further than the frames it holds', () => {
+    const store = new TelemetryStore();
+    for (let i = 0; i <= 10; i += 1) {
+      store.ingestSnapshot(makeFrame(i), i * 500);
+    }
+
+    store.scrubToSeconds(-2);
+    expect(store.getViewState().inspectedFrameSeq).toBe(6);
+
+    store.scrubToSeconds(-60);
+    expect(store.getViewState().inspectedFrameSeq).toBe(0);
+    expect(store.getViewState().scrubSeconds).toBe(-5);
   });
 
   it('scrubs across 120 frames of 800 rows well within a 60fps frame budget (< 16.6 ms)', () => {

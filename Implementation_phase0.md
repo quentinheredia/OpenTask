@@ -166,6 +166,9 @@ The changes add these methods (no new fields):
 - `MetricRingBuffer::latest()`.
 - `ProcessDelta::state()`: the `state_code` byte as a `char`.
 
+`v0.20-contract-v2` later added two fields, `MetricRingBuffer::filled` and
+`TelemetryCapabilities::has_system_cpu` (`SYNC_STATUS.md`, *Contract*).
+
 `model.rs` is **locked** once `feat/contract-lock` merges. Changing a field name
 or type requires a `SCHEMA_PROPOSAL` in `SYNC_STATUS.md` that both agents accept
 (protocol §6).

@@ -41,8 +41,8 @@ export interface TelemetryViewState {
   capabilities: TelemetryCapabilities | null;
   system: SystemMetrics | null;
   rows: MergedProcessRow[];
-  cpuHistory: number[];
-  memHistory: number[];
+  cpuHistory: readonly number[];
+  memHistory: readonly number[];
   frameCount: number;
   ringLength: number;
   isScrubbing: boolean;
@@ -65,8 +65,9 @@ export class TelemetryStore {
   private liveRows: MergedProcessRow[] = [];
 
   private readonly frameRing: RingFrame[] = [];
-  private cpuHistory: number[] = new Array<number>(HISTORY_RING_CAPACITY).fill(0);
-  private memHistory: number[] = new Array<number>(HISTORY_RING_CAPACITY).fill(0);
+  // Replaced, not mutated, on every sample: the sparklines redraw when the array changes.
+  private cpuHistory: readonly number[] = [];
+  private memHistory: readonly number[] = [];
 
   private latestCapabilities: TelemetryCapabilities | null = null;
   private latestSystem: SystemMetrics | null = null;
@@ -90,15 +91,9 @@ export class TelemetryStore {
   seedHistory(history: HistoryPayload): void {
     if (history.cpu_total_percent.length > 0) {
       this.cpuHistory = history.cpu_total_percent.slice(-HISTORY_RING_CAPACITY);
-      while (this.cpuHistory.length < HISTORY_RING_CAPACITY) {
-        this.cpuHistory.unshift(0);
-      }
     }
     if (history.mem_used_percent.length > 0) {
       this.memHistory = history.mem_used_percent.slice(-HISTORY_RING_CAPACITY);
-      while (this.memHistory.length < HISTORY_RING_CAPACITY) {
-        this.memHistory.unshift(0);
-      }
     }
     if (history.top_processes) {
       for (let i = 0; i < history.top_processes.length; i += 1) {
@@ -184,8 +179,10 @@ export class TelemetryStore {
       snapshot.system.mem_total_bytes > 0
         ? (snapshot.system.mem_used_bytes / snapshot.system.mem_total_bytes) * 100
         : 0;
-    this.pushRingScalar(this.cpuHistory, snapshot.system.cpu_total_percent);
-    this.pushRingScalar(this.memHistory, memPct);
+    if (snapshot.capabilities.has_system_cpu) {
+      this.cpuHistory = withSample(this.cpuHistory, snapshot.system.cpu_total_percent);
+    }
+    this.memHistory = withSample(this.memHistory, memPct);
 
     const frame: RingFrame = {
       frameSeq: this.frameCounter,
@@ -203,21 +200,29 @@ export class TelemetryStore {
   }
 
   scrubToSeconds(seconds: number): void {
-    const clamped = Math.max(-MAX_SCRUB_SECONDS, Math.min(0, seconds));
-    if (clamped >= 0 || this.frameRing.length === 0) {
+    if (this.frameRing.length === 0) {
+      this.returnToLive();
+      return;
+    }
+    const newestMs = this.frameRing[this.frameRing.length - 1].timestampMs;
+    const heldSeconds = Math.ceil((newestMs - this.frameRing[0].timestampMs) / 1000);
+    const clamped = Math.max(-MAX_SCRUB_SECONDS, -heldSeconds, seconds);
+    if (clamped >= 0) {
       this.returnToLive();
       return;
     }
 
     this.scrubSecondsValue = clamped;
-    const ratio = (clamped + MAX_SCRUB_SECONDS) / MAX_SCRUB_SECONDS;
-    const idx = Math.min(
-      this.frameRing.length - 1,
-      Math.max(0, Math.round(ratio * (this.frameRing.length - 1))),
-    );
-    const targetFrame = this.frameRing[idx];
+    const targetFrame = this.frameNearest(newestMs + clamped * 1000);
     this.frozenFrame = targetFrame;
     this.frozenRows = this.materializeFrameRows(targetFrame);
+  }
+
+  private frameNearest(timestampMs: number): RingFrame {
+    const distance = (frame: RingFrame) => Math.abs(frame.timestampMs - timestampMs);
+    return this.frameRing.reduce((best, frame) =>
+      distance(frame) < distance(best) ? frame : best,
+    );
   }
 
   returnToLive(): void {
@@ -354,11 +359,8 @@ export class TelemetryStore {
     }
     return out;
   }
+}
 
-  private pushRingScalar(ring: number[], value: number): void {
-    ring.push(value);
-    if (ring.length > HISTORY_RING_CAPACITY) {
-      ring.shift();
-    }
-  }
+function withSample(ring: readonly number[], value: number): readonly number[] {
+  return [...ring.slice(1 - HISTORY_RING_CAPACITY), value];
 }

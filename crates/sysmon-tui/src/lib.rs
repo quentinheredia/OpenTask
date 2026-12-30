@@ -137,10 +137,12 @@ impl DashboardApp {
         self.capabilities = Some(snapshot.capabilities);
         self.system = Some(snapshot.system.clone());
 
-        push_ring(
-            &mut self.cpu_history,
-            snapshot.system.cpu_total_percent.clamp(0.0, 100.0).round() as u64,
-        );
+        if snapshot.capabilities.has_system_cpu {
+            push_ring(
+                &mut self.cpu_history,
+                snapshot.system.cpu_total_percent.clamp(0.0, 100.0).round() as u64,
+            );
+        }
         let mem_pct = if snapshot.system.mem_total_bytes > 0 {
             ((snapshot.system.mem_used_bytes as f64 / snapshot.system.mem_total_bytes as f64)
                 * 100.0)
@@ -333,12 +335,13 @@ impl DashboardApp {
             .map(|c| format!("{:?}", c.privilege_mode))
             .unwrap_or_else(|| "Connecting".to_string());
 
+        let cpu_measured = self.capabilities.is_some_and(|c| c.has_system_cpu);
         let (cpu_total, cores_label, mem_used_mib, mem_total_mib, mem_pct, temp_label, uptime) =
             if let Some(sys) = &self.system {
-                let cores = if sys.cpu_per_core_percent.is_empty() {
-                    "Not measured".to_string()
-                } else {
+                let cores = if cpu_measured {
                     format!("{} cores", sys.cpu_per_core_percent.len())
+                } else {
+                    "Not measured".to_string()
                 };
                 let used = sys.mem_used_bytes as f64 / (1024.0 * 1024.0);
                 let total = sys.mem_total_bytes as f64 / (1024.0 * 1024.0);
@@ -372,6 +375,12 @@ impl DashboardApp {
                 )
             };
 
+        let (cpu_text, cpu_color) = if cpu_measured {
+            (format!("{cpu_total:5.1}%"), severity_color(cpu_total))
+        } else {
+            ("n/a".to_string(), COLOR_MUTED)
+        };
+
         let summary_lines = vec![
             Line::from(vec![
                 Span::styled(
@@ -393,8 +402,8 @@ impl DashboardApp {
             ]),
             Line::from(vec![
                 Span::styled(
-                    format!("CPU {cpu_total:5.1}% ({cores_label})"),
-                    Style::default().fg(severity_color(cpu_total)),
+                    format!("CPU {cpu_text} ({cores_label})"),
+                    Style::default().fg(cpu_color),
                 ),
                 Span::raw("  |  "),
                 Span::styled(

@@ -14,6 +14,8 @@ export interface TelemetryCapabilities {
   has_per_pid_network: boolean;
   has_socket_table: boolean;
   can_suspend_resume: boolean;
+  /** False when the probe cannot read system CPU: its 0 % then means "no reading". */
+  has_system_cpu: boolean;
   privilege_mode: PrivilegeMode;
 }
 

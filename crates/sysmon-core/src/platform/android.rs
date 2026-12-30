@@ -20,8 +20,7 @@ use super::procfs::{self, normalize_state, parse_pid_stat};
 use super::unix_io::read_file;
 use super::{PlatformProbe, ProcessAction};
 use crate::model::{
-    Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
-    TelemetryCapabilities,
+    Pid, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics, TelemetryCapabilities,
 };
 use crate::rates::{RateTracker, RawCounters};
 
@@ -80,13 +79,7 @@ impl PlatformProbe for AndroidProbe {
     fn capabilities(&self) -> TelemetryCapabilities {
         match &self.helper {
             Some(helper) => helper.capabilities(),
-            None => TelemetryCapabilities {
-                can_read_all_processes: false,
-                has_per_pid_network: false,
-                has_socket_table: false,
-                can_suspend_resume: false,
-                privilege_mode: PrivilegeMode::AndroidSandboxed,
-            },
+            None => self.sandbox.capabilities(),
         }
     }
 

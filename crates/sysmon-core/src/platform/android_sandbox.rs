@@ -18,7 +18,7 @@ use super::procfs::{
     fill_memory, parse_meminfo, parse_thermal_millidegrees, parse_uptime, CpuSampler,
 };
 use super::unix_io::read_file;
-use crate::model::{PrivilegeMode, SystemMetrics};
+use crate::model::{PrivilegeMode, SystemMetrics, TelemetryCapabilities};
 
 /// The privileged helper's abstract socket (`\0sysmon_privileged_helper`).
 pub const HELPER_SOCKET_NAME: &[u8] = b"sysmon_privileged_helper";
@@ -71,6 +71,19 @@ impl SandboxReader {
     /// is 0 and `cpu_per_core_percent` empty: there is no reading, not idleness.
     pub fn has_system_cpu(&self) -> bool {
         self.cpu.is_some()
+    }
+
+    /// What Tier 1 can do: its own process only, and system CPU only on the
+    /// devices that still let apps read `/proc/stat`.
+    pub fn capabilities(&self) -> TelemetryCapabilities {
+        TelemetryCapabilities {
+            can_read_all_processes: false,
+            has_per_pid_network: false,
+            has_socket_table: false,
+            can_suspend_resume: false,
+            has_system_cpu: self.has_system_cpu(),
+            privilege_mode: PrivilegeMode::AndroidSandboxed,
+        }
     }
 
     pub fn poll_system(&mut self, system: &mut SystemMetrics) -> Result<()> {

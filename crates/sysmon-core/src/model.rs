@@ -22,6 +22,7 @@ pub struct TelemetryCapabilities {
     pub has_per_pid_network: bool,    // True with eBPF (Linux), ETW (Win), or NetworkStatsManager
     pub has_socket_table: bool,       // True on Linux/Windows
     pub can_suspend_resume: bool,     // SIGSTOP/SIGCONT or NtSuspendProcess
+    pub has_system_cpu: bool,         // False when sandboxed away from /proc/stat (Android 8+ apps)
     pub privilege_mode: PrivilegeMode,
 }
 
@@ -88,6 +89,8 @@ pub struct MetricRingBuffer<const N: usize> {
     #[serde(with = "f32_array")]
     pub samples: [f32; N],
     pub write_idx: usize,
+    /// Samples held so far, up to `N`.
+    pub filled: usize,
 }
 
 impl<const N: usize> Default for MetricRingBuffer<N> {
@@ -95,6 +98,7 @@ impl<const N: usize> Default for MetricRingBuffer<N> {
         Self {
             samples: [0.0; N],
             write_idx: 0,
+            filled: 0,
         }
     }
 }
@@ -104,18 +108,20 @@ impl<const N: usize> MetricRingBuffer<N> {
     pub fn push(&mut self, val: f32) {
         self.samples[self.write_idx] = val;
         self.write_idx = (self.write_idx + 1) % N;
+        self.filled = (self.filled + 1).min(N);
     }
 
-    /// The most recently pushed sample.
+    /// The most recently pushed sample, or `0.0` if there is none.
     #[inline]
     pub fn latest(&self) -> f32 {
         self.samples[(self.write_idx + N - 1) % N]
     }
 
-    /// All `N` samples, oldest first. Slots never written read as `0.0`.
+    /// The samples pushed so far (at most the last `N`), oldest first.
     pub fn iter_chronological(&self) -> impl Iterator<Item = f32> + '_ {
-        let (newer, older) = self.samples.split_at(self.write_idx);
-        older.iter().chain(newer).copied()
+        let filled = self.filled.min(N);
+        let oldest = self.write_idx + N - filled;
+        (0..filled).map(move |i| self.samples[(oldest + i) % N])
     }
 }
 

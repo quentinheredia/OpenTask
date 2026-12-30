@@ -12,10 +12,16 @@ and [Implementation_phase1.md](Implementation_phase1.md) §1.
 
 | | |
 |---|---|
-| Locked at | `v0.01-contract-lock` (model, platform trait), `v0.02-mock-telemetry` (collector API) |
+| Locked at | `v0.20-contract-v2` (model), `v0.01-contract-lock` (platform trait), `v0.02-mock-telemetry` (collector API) |
 | Files | `crates/sysmon-core/src/model.rs`, `crates/sysmon-core/src/platform/mod.rs`, the public items of `crates/sysmon-core/src/collector.rs` |
 | Wire format | bincode 1.x defaults; `ProcessDelta` = 69 bytes ([Implementation_phase0.md](Implementation_phase0.md) §3.1) |
 | Mock | `--features sysmon-core/mock-telemetry`; 800 processes, deterministic ([Implementation_phase0.md](Implementation_phase0.md) §3.4.3) |
+
+Changes in `v0.20-contract-v2`, both breaking on the wire:
+
+- `MetricRingBuffer` gains `filled: usize` after `write_idx` (SCHEMA_PROPOSAL-1).
+- `TelemetryCapabilities` gains `has_system_cpu: bool` between
+  `can_suspend_resume` and `privilege_mode` (SCHEMA_PROPOSAL-3).
 
 Changes since lock: none.
 
@@ -98,7 +104,7 @@ Template: append below, and never edit someone else's proposal except its
 - **Why:** a ring that has run for 10 seconds reads as 50 seconds of `0.0`,
   so the scrubber would show "0 % CPU" for time that was never measured.
 - **Breaking:** yes (wire format of `MetricRingBuffer`).
-- **Status:** OPEN
+- **Status:** ACCEPTED by the owner, 2026-12-30 (`core/contract-v2`)
 
 ### SCHEMA_PROPOSAL-2: data for the inspector drawer
 - **From:** Phase 0, 2026-11-13
@@ -120,9 +126,8 @@ Template: append below, and never edit someone else's proposal except its
   knows the reading is missing (`SandboxReader::has_system_cpu`), but the
   model cannot say so.
 - **Breaking:** yes (wire format of `TelemetryCapabilities`).
-- **Until accepted:** Agent B can treat an empty `cpu_per_core_percent` as
-  "not measured". Every probe that measures CPU sends at least one core.
-- **Status:** OPEN
+- **Status:** ACCEPTED by the owner, 2026-12-30 (`core/contract-v2`). When it is
+  `false`, front ends show "n/a", and no CPU sample enters any history.
 
 ---
 
@@ -137,8 +142,8 @@ Template: append below, and never edit someone else's proposal except its
   - New `CollectorHandle::process_history(key) -> Option<ProcessHistory>`.
   - `ProcessHistory { key, cpu_percent, rss_mib }` holds two
     `MetricRingBuffer<120>`s, and `TOP_PROCESSES = 8`.
-  - A process's rings start when it is first seen. Until SCHEMA_PROPOSAL-1
-    lands, unfilled slots read `0.0`.
+  - A process's rings start when it is first seen, and hold only the samples
+    taken since.
   - For B4: sparklines and the scrubber can now draw per-process series.
 - **Agent A, `feat/android-system-metrics`:** `PrivilegeMode` derives
   `PartialEq` and `Eq`. This changes no fields and does not change the wire

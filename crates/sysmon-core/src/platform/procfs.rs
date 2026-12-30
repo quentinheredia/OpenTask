@@ -364,6 +364,20 @@ pub fn parse_net_sockets(buf: &[u8], protocol: SocketProtocol) -> Vec<(u64, Sock
         .collect()
 }
 
+/// The user whose established connection from `local` to `remote` a
+/// `/proc/net/tcp` file lists.
+pub fn parse_net_tcp_uid(buf: &[u8], local: SocketAddr, remote: SocketAddr) -> Option<u32> {
+    lines(buf).find_map(|line| {
+        let mut parts = fields(line).skip(1);
+        let is_it = parse_net_address(parts.next()?)? == local
+            && parse_net_address(parts.next()?)? == remote
+            && tcp_state(parse_hex(parts.next()?)?) == TcpState::Established;
+        // Then tx:rx, tr:when and retrnsmt.
+        let uid = parse_u64(parts.nth(3)?)?;
+        is_it.then_some(u32::try_from(uid).ok()?)
+    })
+}
+
 fn parse_hex(digits: &[u8]) -> Option<u32> {
     u32::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
 }

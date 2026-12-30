@@ -215,7 +215,8 @@ impl PlatformProbe for LinuxProbe {
         .and_then(|len| procfs::parse_status_uid(&self.system_buf[..len]));
         let user = uid.map(|uid| self.user_name(uid)).unwrap_or_default();
 
-        Ok(StaticProcessInfo {
+        #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+        let mut info = StaticProcessInfo {
             key,
             parent_pid: stat.ppid,
             name,
@@ -223,7 +224,12 @@ impl PlatformProbe for LinuxProbe {
             cmdline,
             user,
             group_or_container,
-        })
+        };
+        #[cfg(target_os = "android")]
+        if let Some(uid) = uid {
+            super::android_apps::describe_android_process(&mut info, uid);
+        }
+        Ok(info)
     }
 
     fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {

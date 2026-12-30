@@ -2,8 +2,12 @@
 //!
 //! Run as the `shell` user (UID 2000) through Shizuku or wireless ADB, the
 //! helper can read every process's `/proc`. It serves the same `/proc` probe
-//! the Linux build uses over the abstract socket `\0sysmon_privileged_helper`,
-//! and the app talks to it through `HelperClient`, itself a `PlatformProbe`.
+//! the Linux build uses on a local TCP port, and the app talks to it through
+//! `HelperClient`, itself a `PlatformProbe`.
+//!
+//! Not on a Unix socket: SELinux forbids apps to connect to one of the shell
+//! user's. Every app on the device can reach a TCP port, so the helper asks
+//! the kernel which user a connection belongs to and serves only sysmon's.
 //!
 //! Wire: each message is a `u32` little-endian length, then that many bytes
 //! of bincode. One request, one response, in order.
@@ -12,17 +16,27 @@
 //! Tier 2 client allocates per tick. The helper's own `/proc` reads do not.
 
 use std::io::{self, Read, Write};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use super::procfs::parse_net_tcp_uid;
 use super::{is_permission_denied, PlatformProbe, ProcessAction};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
 };
+
+/// Where the helper listens.
+pub const HELPER_ADDRESS: SocketAddr =
+    SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::LOCALHOST), 47_631);
+
+/// The collector waits for the helper, so not for long.
+const CONNECT_TIMEOUT: Duration = Duration::from_millis(200);
+const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Far above a poll of thousands of processes (~70 bytes each).
 const MAX_MESSAGE_BYTES: u32 = 16 << 20;
@@ -122,17 +136,37 @@ pub fn read_message<T: DeserializeOwned>(
     bincode::deserialize(scratch).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
 }
 
-/// Serves `probe` to each client in turn, until accepting fails.
-pub fn serve(listener: UnixListener, mut probe: impl PlatformProbe) -> io::Result<()> {
+/// Serves `probe` to the processes of user `app_uid`, one connection at a
+/// time, until accepting fails. Anyone else is hung up on.
+pub fn serve(listener: TcpListener, mut probe: impl PlatformProbe, app_uid: u32) -> io::Result<()> {
     loop {
         let (stream, _) = listener.accept()?;
-        if let Err(err) = serve_connection(stream, &mut probe) {
-            tracing::debug!("helper client disconnected: {err}");
+        match peer_uid(&stream) {
+            Ok(Some(uid)) if uid == app_uid => {
+                if let Err(err) = serve_connection(stream, &mut probe) {
+                    tracing::debug!("helper client disconnected: {err}");
+                }
+            }
+            Ok(uid) => tracing::warn!("refused a connection from uid {uid:?}"),
+            Err(err) => tracing::warn!("refused a connection from an unknown user: {err}"),
         }
     }
 }
 
-fn serve_connection(mut stream: UnixStream, probe: &mut impl PlatformProbe) -> io::Result<()> {
+/// The user at the other end of a connection within this device.
+fn peer_uid(stream: &TcpStream) -> io::Result<Option<u32>> {
+    let connections = std::fs::read("/proc/net/tcp")?;
+    // The kernel lists the connection from each end; the client's is the one
+    // that starts at our peer.
+    Ok(parse_net_tcp_uid(
+        &connections,
+        stream.peer_addr()?,
+        stream.local_addr()?,
+    ))
+}
+
+fn serve_connection(mut stream: TcpStream, probe: &mut impl PlatformProbe) -> io::Result<()> {
+    stream.set_nodelay(true)?;
     let mut scratch = Vec::new();
     let mut system = SystemMetrics::default();
     let mut processes = Vec::new();
@@ -174,15 +208,18 @@ fn serve_connection(mut stream: UnixStream, probe: &mut impl PlatformProbe) -> i
 pub struct HelperClient {
     // `execute_action` takes `&self`; the client is only used from the
     // collector thread, so a RefCell is enough.
-    stream: std::cell::RefCell<UnixStream>,
+    stream: std::cell::RefCell<TcpStream>,
     scratch: std::cell::RefCell<Vec<u8>>,
 }
 
 impl HelperClient {
-    /// Connects to the helper's abstract socket `name`.
-    pub fn connect(name: &[u8]) -> io::Result<Self> {
+    pub fn connect(address: SocketAddr) -> io::Result<Self> {
+        let stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)?;
+        stream.set_nodelay(true)?;
+        stream.set_read_timeout(Some(ANSWER_TIMEOUT))?;
+        stream.set_write_timeout(Some(ANSWER_TIMEOUT))?;
         Ok(Self {
-            stream: std::cell::RefCell::new(super::android_sandbox::connect_helper(name)?),
+            stream: std::cell::RefCell::new(stream),
             scratch: std::cell::RefCell::new(Vec::with_capacity(64 * 1024)),
         })
     }
@@ -190,8 +227,13 @@ impl HelperClient {
     fn call(&self, request: &Request) -> Result<Response> {
         let mut stream = self.stream.borrow_mut();
         let mut scratch = self.scratch.borrow_mut();
-        write_message(&mut *stream, request, &mut scratch)?;
-        Ok(read_message(&mut *stream, &mut scratch)?)
+        let answer = write_message(&mut *stream, request, &mut scratch)
+            .and_then(|()| read_message(&mut *stream, &mut scratch));
+        if answer.is_err() {
+            // A late answer would pass for the next one's: be done with it.
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+        Ok(answer?)
     }
 }
 

@@ -3,19 +3,19 @@
 //! Tier 1, sandboxed: system metrics from `SandboxReader`, and the only
 //! process an app can see in `/proc` under `hidepid=2`: itself. Other apps
 //! come from `ActivityManager` (feat/android-activity-manager).
-//! Tier 2, Shizuku/ADB: when the privileged helper answers on its abstract
-//! socket, every call goes to it (`HelperClient`). If it stops answering,
-//! the probe falls back to Tier 1.
+//! Tier 2, Shizuku/ADB: when the privileged helper answers on its port,
+//! every call goes to it (`HelperClient`). If it stops answering,
+//! the probe falls back to Tier 1 and keeps looking for one.
 
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use rustix::fs::CWD;
 
 use super::android_apps::{android_user_name, RunningAppProcess};
-use super::android_sandbox::{SandboxReader, HELPER_SOCKET_NAME};
-use super::helper_protocol::HelperClient;
+use super::android_sandbox::SandboxReader;
+use super::helper_protocol::{HelperClient, HELPER_ADDRESS};
 use super::proc_details::read_process_details;
 use super::procfs::{self, normalize_state, parse_pid_stat};
 use super::unix_io::read_file;
@@ -26,9 +26,13 @@ use crate::model::{
 };
 use crate::rates::{RateTracker, RawCounters};
 
+/// How often Tier 1 looks for a helper started in the meantime.
+const HELPER_RETRY: Duration = Duration::from_secs(3);
+
 pub struct AndroidProbe {
     sandbox: SandboxReader,
     helper: Option<HelperClient>,
+    looked_for_helper: Instant,
     own_pid: Pid,
     buf: Vec<u8>,
     rates: RateTracker,
@@ -41,7 +45,8 @@ impl AndroidProbe {
     pub fn new() -> Result<Self> {
         Ok(Self {
             sandbox: SandboxReader::new(Path::new("/"))?,
-            helper: HelperClient::connect(HELPER_SOCKET_NAME).ok(),
+            helper: HelperClient::connect(HELPER_ADDRESS).ok(),
+            looked_for_helper: Instant::now(),
             own_pid: rustix::process::getpid().as_raw_nonzero().get() as Pid,
             buf: vec![0; 8 * 1024],
             rates: RateTracker::with_capacity(16),
@@ -100,6 +105,10 @@ impl PlatformProbe for AndroidProbe {
         system_out: &mut SystemMetrics,
         process_deltas: &mut Vec<ProcessDelta>,
     ) -> Result<()> {
+        if self.helper.is_none() && self.looked_for_helper.elapsed() >= HELPER_RETRY {
+            self.helper = HelperClient::connect(HELPER_ADDRESS).ok();
+            self.looked_for_helper = Instant::now();
+        }
         if let Some(helper) = &mut self.helper {
             match helper.poll_fast_metrics(system_out, process_deltas) {
                 Ok(()) => return Ok(()),

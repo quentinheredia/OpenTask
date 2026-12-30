@@ -250,3 +250,59 @@ fn a_process_with_an_empty_name_is_shown_by_its_pid() {
     Arc::make_mut(&mut snapshot.new_static_procs[0]).name = String::new();
     assert!(render_text(&snapshot).contains("pid-1000"));
 }
+
+/// While the question is open, the process exits and its PID is reused.
+#[test]
+fn the_kill_question_stays_about_the_process_it_was_asked_for() {
+    let mut snapshot = make_mock_800_snapshot();
+    snapshot.processes.truncate(1);
+    let picked = snapshot.processes[0].key;
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(&snapshot);
+    app.handle_key(key(KeyCode::Char('K')), None);
+
+    snapshot.processes[0].key.start_time_ticks += 1;
+    snapshot.dead_keys = vec![picked];
+    app.ingest_snapshot(&snapshot);
+    assert_eq!(app.pending_kill(), Some(picked));
+}
+
+/// On the live probe: the mock knows nothing of a real child.
+#[cfg(not(feature = "mock-telemetry"))]
+#[test]
+fn an_action_on_a_replaced_process_is_refused_and_says_so() {
+    let mut child = if cfg!(windows) {
+        std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+    } else {
+        std::process::Command::new("sleep").arg("30").spawn()
+    }
+    .unwrap();
+    let mut snapshot = make_mock_800_snapshot();
+    snapshot.processes.truncate(1);
+    // The child has the PID, but did not start at the time the row says.
+    snapshot.processes[0].key = ProcessKey {
+        pid: child.id(),
+        start_time_ticks: 1,
+    };
+    let collector = sysmon_core::spawn_collector(sysmon_core::CollectorConfig {
+        tick_interval: std::time::Duration::from_millis(50),
+        channel_capacity: 16,
+    });
+
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(&snapshot);
+    app.handle_key(key(KeyCode::Char('K')), Some(&collector));
+    app.handle_key(key(KeyCode::Char('y')), Some(&collector));
+
+    let mut terminal = Terminal::new(TestBackend::new(140, 30)).unwrap();
+    terminal.draw(|frame| app.render(frame)).unwrap();
+    let text = buffer_lines(terminal.backend()).join("\n");
+    let still_runs = child.try_wait().unwrap().is_none();
+    let _ = child.kill();
+    child.wait().unwrap();
+    assert!(still_runs, "the child was killed in another's place");
+    assert!(text.contains("another process"), "{text}");
+}

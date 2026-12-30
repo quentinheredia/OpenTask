@@ -97,6 +97,25 @@ describe('running on a live probe', () => {
     expect(toast).not.toHaveTextContent(/permission/i);
   });
 
+  it('names the process by its PID and start time', async () => {
+    const dispatch = vi.fn(() => Promise.resolve());
+    await renderApp(bridgeSending({}, dispatch));
+    await freezeFirstProcess();
+    expect(dispatch).toHaveBeenCalledWith(1000, 10_000n, 'suspend');
+  });
+
+  it('says that a process has exited when its PID was reused', async () => {
+    const replaced = () =>
+      Promise.reject({ kind: 'ProcessReplaced', message: 'PID 1000 now belongs to another process' });
+    await renderApp(bridgeSending({}, replaced));
+    await freezeFirstProcess();
+
+    const toast = screen.getByRole('alert');
+    expect(toast).toHaveTextContent('Could not freeze mock-worker-0 (PID 1000)');
+    expect(toast).toHaveTextContent(/it has exited, and another process now has its PID/);
+    expect(toast).not.toHaveTextContent(/permission/i);
+  });
+
   it('lets a toast be dismissed, and removes it by itself after a while', async () => {
     const fail = () => Promise.reject({ kind: 'Failed', message: 'nope' });
     await renderApp(bridgeSending({}, fail));

@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sysmon_core::platform::is_process_replaced;
 use sysmon_core::{
     spawn_collector, CollectorConfig, CollectorHandle, ProcessAction, ProcessKey, SystemSnapshot,
     TcpState,
@@ -88,10 +89,11 @@ fn a_reused_pid_arrives_as_a_new_key_and_the_old_key_dies() {
 fn suspend_and_resume_show_in_the_next_frame() {
     let collector = fast_collector();
     let mut rx = collector.subscribe();
-    let pid = next_frame(&mut rx).processes[0].key.pid;
+    let key = next_frame(&mut rx).processes[0].key;
+    let pid = key.pid;
 
     collector
-        .blocking_dispatch_action(pid, ProcessAction::Suspend)
+        .blocking_dispatch_action(key, ProcessAction::Suspend)
         .expect("mock accepts suspend");
     let mut rx = collector.subscribe();
     let suspended = next_frame(&mut rx);
@@ -100,7 +102,7 @@ fn suspend_and_resume_show_in_the_next_frame() {
     assert_eq!(delta.cpu_usage_percent, 0.0);
 
     collector
-        .blocking_dispatch_action(pid, ProcessAction::Resume)
+        .blocking_dispatch_action(key, ProcessAction::Resume)
         .expect("mock accepts resume");
     let mut rx = collector.subscribe();
     assert_ne!(delta_for(&next_frame(&mut rx), pid).unwrap().state(), 'T');
@@ -113,7 +115,7 @@ fn a_killed_process_is_reported_dead_and_disappears() {
     let victim = next_frame(&mut rx).processes[1].key;
 
     collector
-        .blocking_dispatch_action(victim.pid, ProcessAction::ForceKill)
+        .blocking_dispatch_action(victim, ProcessAction::ForceKill)
         .expect("mock accepts kill");
     // Frames already queued predate the kill; the dead key is in exactly one frame.
     let frame = (0..8)
@@ -127,9 +129,32 @@ fn a_killed_process_is_reported_dead_and_disappears() {
 #[test]
 fn an_action_on_an_unknown_pid_is_an_error() {
     let collector = fast_collector();
-    assert!(collector
-        .blocking_dispatch_action(7, ProcessAction::Terminate)
-        .is_err());
+    let unknown = ProcessKey {
+        pid: 7,
+        start_time_ticks: 1,
+    };
+    let err = collector
+        .blocking_dispatch_action(unknown, ProcessAction::Terminate)
+        .unwrap_err();
+    assert!(!is_process_replaced(&err), "{err:#}");
+}
+
+#[test]
+fn an_action_on_a_reused_pid_is_refused_and_spares_the_new_process() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let key = next_frame(&mut rx).processes[1].key;
+    let replaced = ProcessKey {
+        start_time_ticks: key.start_time_ticks + 1,
+        ..key
+    };
+
+    let err = collector
+        .blocking_dispatch_action(replaced, ProcessAction::ForceKill)
+        .unwrap_err();
+    assert!(is_process_replaced(&err), "{err:#}");
+    let mut rx = collector.subscribe();
+    assert!(delta_for(&next_frame(&mut rx), key.pid).is_some());
 }
 
 #[test]

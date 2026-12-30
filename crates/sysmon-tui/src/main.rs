@@ -124,11 +124,13 @@ fn main() -> Result<()> {
     let ticks = parse_ticks_arg()?;
     let collector = spawn_collector(CollectorConfig::default());
 
-    if let Some(count) = ticks {
+    let result = if let Some(count) = ticks {
         run_headless_smoke(&collector, count)
     } else if !io::stdout().is_terminal() {
         run_headless_smoke(&collector, 1)
     } else {
         run_interactive(&collector)
-    }
+    };
+    collector.shutdown();
+    result
 }

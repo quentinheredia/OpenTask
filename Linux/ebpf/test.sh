@@ -4,6 +4,6 @@
 set -eu
 cd "$(dirname "$0")/../.."
 host=$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')
-export SYSMON_REQUIRE_EBPF=1
-export "CARGO_TARGET_${host}_RUNNER=sudo --preserve-env=SYSMON_REQUIRE_EBPF"
+export SYSMON_REQUIRE_NET=1
+export "CARGO_TARGET_${host}_RUNNER=sudo --preserve-env=SYSMON_REQUIRE_NET"
 exec cargo test --locked -p sysmon-core --test net_accounting --test zero_alloc

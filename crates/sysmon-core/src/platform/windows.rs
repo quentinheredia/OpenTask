@@ -6,7 +6,8 @@
 //! (`SystemProcessorPerformanceInformation`) gives per-core CPU time.
 //! `GlobalMemoryStatusEx` and `GetTickCount64` give memory and uptime. The
 //! buffers only grow when the kernel says they are too small, so a warm poll
-//! allocates nothing.
+//! allocates nothing. An elevated process also counts network bytes per
+//! process, on a thread of its own (`windows_net.rs`).
 //!
 //! Cold path: `QueryFullProcessImageNameW`, the token's user via
 //! `LookupAccountSidW`, and the Windows services hosted by the process. For the
@@ -44,8 +45,9 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_TERMINATE,
 };
 
+use super::windows_net::NetCounters;
 use super::windows_sockets::sockets_of;
-use super::{PlatformProbe, ProcessAction};
+use super::{PlatformProbe, ProcessAction, Traffic};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities, ThreadInfo,
@@ -178,6 +180,8 @@ pub struct WindowsProbe {
     rates: RateTracker,
     started: Instant,
     capabilities: TelemetryCapabilities,
+    /// `None` when per-process network is not measured.
+    net: Option<NetCounters>,
     services: FxHashMap<Pid, String>,
     services_read_at: Option<Instant>,
 }
@@ -186,6 +190,13 @@ impl WindowsProbe {
     pub fn new() -> Result<Self> {
         let processors = std::thread::available_parallelism().map_or(64, |n| n.get());
         let elevated = current_process_is_elevated();
+        let net = if elevated {
+            NetCounters::load()
+                .inspect_err(|err| tracing::info!("per-process network not measured: {err:#}"))
+                .ok()
+        } else {
+            None
+        };
         let mut probe = Self {
             process_buf: vec![0; PROCESS_BUF_BYTES / size_of::<u64>()],
             processor_buf: vec![ProcessorTimes::default(); processors.max(1) * 2],
@@ -195,7 +206,7 @@ impl WindowsProbe {
             capabilities: TelemetryCapabilities {
                 // NtQuerySystemInformation lists every process without elevation.
                 can_read_all_processes: true,
-                has_per_pid_network: false,
+                has_per_pid_network: false, // see `capabilities()`
                 has_socket_table: true,
                 can_suspend_resume: true,
                 has_system_cpu: true,
@@ -205,6 +216,7 @@ impl WindowsProbe {
                     PrivilegeMode::StandardUser
                 },
             },
+            net,
             services: FxHashMap::default(),
             services_read_at: None,
         };
@@ -338,7 +350,10 @@ fn percentage(busy: u64, total: u64) -> f32 {
 
 impl PlatformProbe for WindowsProbe {
     fn capabilities(&self) -> TelemetryCapabilities {
-        self.capabilities
+        TelemetryCapabilities {
+            has_per_pid_network: self.net.as_ref().is_some_and(NetCounters::alive),
+            ..self.capabilities
+        }
     }
 
     fn poll_fast_metrics(
@@ -366,7 +381,11 @@ impl PlatformProbe for WindowsProbe {
             // PID 0 is the Idle "process": idle time, not a process.
             if pid != 0 {
                 let threads = threads_of(base, offset, buf_bytes, process);
-                process_deltas.push(delta_for(process, threads, &mut self.rates));
+                let traffic = self
+                    .net
+                    .as_ref()
+                    .map_or_else(Traffic::default, |net| net.of(pid));
+                process_deltas.push(delta_for(process, threads, traffic, &mut self.rates));
             }
             if process.next_entry_offset == 0 {
                 break;
@@ -535,6 +554,7 @@ fn threads_of<'a>(
 fn delta_for(
     process: &SystemProcessInformation,
     threads: &[SystemThreadInformation],
+    traffic: Traffic,
     rates: &mut RateTracker,
 ) -> ProcessDelta {
     let key = ProcessKey {
@@ -548,7 +568,8 @@ fn delta_for(
             // All I/O, not only disk: Windows does not split it per process.
             disk_read_bytes: process.read_transfer_count as u64,
             disk_write_bytes: process.write_transfer_count as u64,
-            ..RawCounters::default()
+            net_rx_bytes: traffic.rx_bytes,
+            net_tx_bytes: traffic.tx_bytes,
         },
     );
     ProcessDelta {
@@ -558,8 +579,8 @@ fn delta_for(
         virtual_bytes: process.virtual_size as u64,
         disk_read_bps: rates.disk_read_bps,
         disk_write_bps: rates.disk_write_bps,
-        net_rx_bps: 0,
-        net_tx_bps: 0,
+        net_rx_bps: rates.net_rx_bps,
+        net_tx_bps: rates.net_tx_bps,
         thread_count: process.number_of_threads,
         state_code: state_of(threads),
     }

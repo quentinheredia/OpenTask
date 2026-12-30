@@ -12,6 +12,7 @@ use aya::maps::{HashMap, MapData};
 use aya::programs::Program;
 use aya::{include_bytes_aligned, Btf, Ebpf, Pod};
 
+use super::Traffic;
 use crate::model::Pid;
 
 /// Built from `Linux/ebpf/net.bpf.c` by `Linux/ebpf/build.sh`.
@@ -29,14 +30,6 @@ const OPTIONAL: [&str; 1] = ["udpv6_sendmsg"];
 
 /// The inode of the first PID namespace (`PROC_PID_INIT_INO`).
 const HOST_PID_NAMESPACE: &str = "pid:[4026531836]";
-
-/// `struct traffic` in `net.bpf.c`.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Traffic {
-    pub rx_bytes: u64,
-    pub tx_bytes: u64,
-}
 
 // SAFETY: two integers, with no padding.
 unsafe impl Pod for Traffic {}

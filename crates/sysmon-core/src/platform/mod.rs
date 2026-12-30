@@ -68,14 +68,28 @@ pub mod linux;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[cfg_attr(
     not(all(target_os = "linux", feature = "ebpf")),
-    path = "linux_net_unavailable.rs"
+    path = "net_unavailable.rs"
 )]
 mod linux_net;
+
+/// Network payload bytes of one process since counting began. The layout is
+/// that of `struct traffic` in `net.bpf.c`.
+#[cfg(any(target_os = "linux", target_os = "android", target_os = "windows"))]
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+struct Traffic {
+    rx_bytes: u64,
+    tx_bytes: u64,
+}
+
 #[cfg(target_os = "linux")]
 pub type NativeProbe = linux::LinuxProbe;
 
 #[cfg(target_os = "windows")]
 pub mod windows;
+#[cfg(target_os = "windows")]
+#[cfg_attr(not(feature = "etw"), path = "net_unavailable.rs")]
+mod windows_net;
 #[cfg(target_os = "windows")]
 mod windows_sockets;
 #[cfg(target_os = "windows")]

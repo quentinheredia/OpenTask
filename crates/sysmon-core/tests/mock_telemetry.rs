@@ -270,3 +270,14 @@ fn capabilities_come_from_the_collectors_own_probe() {
     );
     assert_eq!(asked.privilege_mode, frame.capabilities.privilege_mode);
 }
+
+#[test]
+fn shutdown_returns_once_the_collector_has_stopped() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    next_frame(&mut rx);
+    collector.shutdown();
+    assert!(collector.blocking_capabilities().is_err());
+    // A second one, from another handle, has nothing left to do.
+    collector.clone().shutdown();
+}

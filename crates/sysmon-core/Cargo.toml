@@ -38,7 +38,6 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_SystemInformation",
     "Win32_System_Services",
 ] }
-ferrisetw = { version = "1.2", optional = true }
 nvml-wrapper = { version = "0.10", optional = true }
 
 # ==========================================================
@@ -51,11 +50,15 @@ jni = "0.21"
 ndk-context = "0.1"
 
 [features]
-default = ["ebpf"]
+default = ["ebpf", "etw"]
 # Per-process network on Linux, when privileged. Pure Rust: the eBPF object is
 # prebuilt (Linux/ebpf/).
 ebpf = ["dep:aya"]
-etw = ["dep:ferrisetw"]
+# The same on Windows, when elevated.
+etw = [
+    "windows-sys/Win32_System_Diagnostics_Etw",
+    "windows-sys/Win32_System_Time",
+]
 gpu = ["dep:nvml-wrapper"]
 # Synthetic 800-process telemetry so the UI can be built without real probes.
 mock-telemetry = []

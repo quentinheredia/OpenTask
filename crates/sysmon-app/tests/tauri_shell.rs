@@ -2,10 +2,12 @@ use sysmon_core::{PrivilegeMode, TelemetryCapabilities};
 
 #[test]
 fn get_capabilities_command_returns_telemetry_capabilities() {
-    let app = tauri::test::mock_builder()
-        .invoke_handler(tauri::generate_handler![sysmon_app::get_capabilities])
+    // The collector's probe answers: a second one would load eBPF twice.
+    let mut app = sysmon_app::configure_builder(tauri::test::mock_builder())
         .build(tauri::test::mock_context(tauri::test::noop_assets()))
         .expect("mock tauri app should build");
+    #[allow(deprecated)]
+    app.run_iteration(|_, _| {});
 
     let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
         .build()

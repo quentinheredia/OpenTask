@@ -257,3 +257,16 @@ fn details_of_an_exited_process_are_an_error() {
         })
         .is_err());
 }
+
+#[test]
+fn capabilities_come_from_the_collectors_own_probe() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+    let asked = collector.blocking_capabilities().unwrap();
+    assert_eq!(
+        asked.has_per_pid_network,
+        frame.capabilities.has_per_pid_network
+    );
+    assert_eq!(asked.privilege_mode, frame.capabilities.privilege_mode);
+}

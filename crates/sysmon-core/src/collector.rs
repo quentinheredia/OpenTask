@@ -15,7 +15,7 @@ use tokio::sync::{broadcast, oneshot};
 
 use crate::model::{
     MetricRingBuffer, Pid, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo,
-    SystemMetrics, SystemSnapshot,
+    SystemMetrics, SystemSnapshot, TelemetryCapabilities,
 };
 use crate::platform::{PlatformProbe, ProcessAction};
 
@@ -100,6 +100,9 @@ enum Request {
         key: ProcessKey,
         reply: oneshot::Sender<Result<ProcessDetails>>,
     },
+    Capabilities {
+        reply: oneshot::Sender<Result<TelemetryCapabilities>>,
+    },
 }
 
 /// Cheap to clone. The collector thread stops once every handle is dropped.
@@ -170,6 +173,21 @@ impl CollectorHandle {
     /// if called from inside one, as `blocking_dispatch_action` does.
     pub fn blocking_fetch_process_details(&self, key: ProcessKey) -> Result<ProcessDetails> {
         self.request(|reply| Request::Details { key, reply })?
+            .blocking_recv()
+            .map_err(|_| collector_stopped())?
+    }
+
+    /// What the collector's probe can do. Every frame carries it too.
+    pub async fn capabilities(&self) -> Result<TelemetryCapabilities> {
+        self.request(|reply| Request::Capabilities { reply })?
+            .await
+            .map_err(|_| collector_stopped())?
+    }
+
+    /// `capabilities` for callers outside an async runtime. Panics if called
+    /// from inside one, as `blocking_dispatch_action` does.
+    pub fn blocking_capabilities(&self) -> Result<TelemetryCapabilities> {
+        self.request(|reply| Request::Capabilities { reply })?
             .blocking_recv()
             .map_err(|_| collector_stopped())?
     }
@@ -268,6 +286,9 @@ impl Collector {
                 }
                 Ok(Request::Details { key, reply }) => {
                     let _ = reply.send(self.probe.fetch_process_details(key));
+                }
+                Ok(Request::Capabilities { reply }) => {
+                    let _ = reply.send(Ok(self.probe.capabilities()));
                 }
                 Err(RecvTimeoutError::Timeout) => {
                     match self.tick() {

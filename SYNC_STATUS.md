@@ -31,7 +31,7 @@ Changes since lock: additive only (below).
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2 and 2.1 | `feat/live-probe-integration` |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2, 2.1 and 2.2 (Linux) | `feat/linux-ebpf-net` |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2 and 2.1 | `feat/live-probe-integration` |
 
 ### Worktree recipe
@@ -172,6 +172,16 @@ Template: append below, and never edit someone else's proposal except its
     `Details` since `v0.21-process-inspector`.
   - Known gap: the model cannot say that one process's disk I/O is unreadable
     (`/proc/[pid]/io` of another user, without root), so it reads as 0 B/s.
+
+- **`feat/linux-ebpf-net`:**
+  - `has_per_pid_network` is true on Linux when the eBPF counters load: as
+    root or with `CAP_BPF` and `CAP_PERFMON`, on a kernel with BTF, in the
+    host's PID namespace ([Linux/ebpf/README.md](Linux/ebpf/README.md)). It is
+    false otherwise, and nothing else changes.
+  - The `ebpf` feature of `sysmon-core` is now on by default. It adds `aya` to
+    Linux builds only.
+  - `CollectorHandle::capabilities()`, with a `blocking_` twin. The app's
+    `get_capabilities` uses it instead of creating a second probe.
 
 ---
 

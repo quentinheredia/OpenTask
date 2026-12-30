@@ -39,6 +39,9 @@ jobs:
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
       - run: cargo test --locked -p sysmon-core --features mock-telemetry
+      # Per-process network, as root on the runner's own kernel.
+      - run: Linux/ebpf/build.sh --check
+      - run: Linux/ebpf/test.sh
       # The golden fixture test exists only with the mock.
       - run: cargo test --locked -p sysmon-app --features mock-telemetry
 

@@ -4,7 +4,8 @@
 //! thermal zone, then `getdents64` over `/proc` into a reused buffer and
 //! `/proc/[pid]/stat` + `/proc/[pid]/io` for each PID. Paths are built in a
 //! stack buffer and files read into reused scratch buffers, so a warm poll
-//! allocates nothing (`tests/zero_alloc.rs`).
+//! allocates nothing (`tests/zero_alloc.rs`). With privileges, one eBPF map
+//! lookup per PID adds network bytes (`linux_net.rs`).
 
 use std::ffi::CStr;
 use std::mem::MaybeUninit;
@@ -15,6 +16,7 @@ use anyhow::{bail, Context, Result};
 use rustc_hash::FxHashMap;
 use rustix::fs::{openat, Mode, OFlags, RawDir, SeekFrom, CWD};
 
+use super::linux_net::{NetCounters, Traffic};
 use super::proc_details::read_process_details;
 use super::procfs::{
     self, fill_memory, normalize_state, parse_meminfo, parse_pid_io, parse_pid_stat,
@@ -48,6 +50,8 @@ pub struct LinuxProbe {
     nanos_per_tick: u64,
     page_size: u64,
     capabilities: TelemetryCapabilities,
+    /// `None` when per-process network is not measured.
+    net: Option<NetCounters>,
     users: FxHashMap<u32, String>,
 }
 
@@ -60,6 +64,15 @@ impl LinuxProbe {
             Mode::empty(),
         )
         .context("opening /proc")?;
+        let mut capabilities = detect_capabilities();
+        let net = if capabilities.privilege_mode == PrivilegeMode::ElevatedAdminOrRoot {
+            NetCounters::load()
+                .inspect_err(|err| tracing::info!("per-process network not measured: {err:#}"))
+                .ok()
+        } else {
+            None
+        };
+        capabilities.has_per_pid_network = net.is_some();
         let mut probe = Self {
             proc_dir,
             dirent_buf: vec![MaybeUninit::uninit(); DIRENT_BUF_BYTES],
@@ -70,7 +83,8 @@ impl LinuxProbe {
             started: Instant::now(),
             nanos_per_tick: 1_000_000_000 / rustix::param::clock_ticks_per_second().max(1),
             page_size: rustix::param::page_size() as u64,
-            capabilities: detect_capabilities(),
+            capabilities,
+            net,
             users: FxHashMap::default(),
         };
         // Baseline, so the first poll's CPU % covers the time since `new`, not since boot.
@@ -145,6 +159,7 @@ impl PlatformProbe for LinuxProbe {
                 pid as Pid,
                 &mut self.scratch_buf,
                 &mut self.rates,
+                self.net.as_ref(),
                 self.nanos_per_tick,
                 self.page_size,
             ) {
@@ -241,6 +256,7 @@ fn read_process(
     pid: Pid,
     buf: &mut [u8],
     rates: &mut RateTracker,
+    net: Option<&NetCounters>,
     nanos_per_tick: u64,
     page_size: u64,
 ) -> Option<ProcessDelta> {
@@ -257,13 +273,15 @@ fn read_process(
         pid,
         start_time_ticks: stat.starttime,
     };
+    let traffic = net.map_or_else(Traffic::default, |net| net.of(pid));
     let rates = rates.update(
         key,
         RawCounters {
             cpu_time_ns: (stat.utime + stat.stime) * nanos_per_tick,
             disk_read_bytes: io.read_bytes,
             disk_write_bytes: io.write_bytes,
-            ..RawCounters::default()
+            net_rx_bytes: traffic.rx_bytes,
+            net_tx_bytes: traffic.tx_bytes,
         },
     );
     Some(ProcessDelta {
@@ -273,9 +291,8 @@ fn read_process(
         virtual_bytes: stat.vsize,
         disk_read_bps: rates.disk_read_bps,
         disk_write_bps: rates.disk_write_bps,
-        // Per-PID network needs eBPF (Phase 2); capabilities say so.
-        net_rx_bps: 0,
-        net_tx_bps: 0,
+        net_rx_bps: rates.net_rx_bps,
+        net_tx_bps: rates.net_tx_bps,
         thread_count: stat.num_threads,
         state_code: normalize_state(stat.state),
     })
@@ -323,7 +340,7 @@ fn detect_capabilities() -> TelemetryCapabilities {
     let elevated = root || has_cap(CAP_BPF) || has_cap(CAP_SYS_ADMIN);
     TelemetryCapabilities {
         can_read_all_processes: root,
-        has_per_pid_network: false,
+        has_per_pid_network: false, // set once eBPF has loaded
         // Our own processes always; others' with root.
         has_socket_table: true,
         // Our own processes always; others' with root or CAP_KILL.

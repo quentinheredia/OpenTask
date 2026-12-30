@@ -51,7 +51,9 @@ jni = "0.21"
 ndk-context = "0.1"
 
 [features]
-default = []
+default = ["ebpf"]
+# Per-process network on Linux, when privileged. Pure Rust: the eBPF object is
+# prebuilt (Linux/ebpf/).
 ebpf = ["dep:aya"]
 etw = ["dep:ferrisetw"]
 gpu = ["dep:nvml-wrapper"]

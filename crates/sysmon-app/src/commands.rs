@@ -65,26 +65,6 @@ pub struct HistoryDto {
     pub top_processes: Vec<ProcessHistoryDto>,
 }
 
-#[cfg(feature = "mock-telemetry")]
-fn probe_capabilities() -> Result<TelemetryCapabilities, String> {
-    Ok(TelemetryCapabilities {
-        can_read_all_processes: true,
-        has_per_pid_network: true,
-        has_socket_table: true,
-        can_suspend_resume: true,
-        has_system_cpu: true,
-        privilege_mode: sysmon_core::PrivilegeMode::StandardUser,
-    })
-}
-
-#[cfg(not(feature = "mock-telemetry"))]
-fn probe_capabilities() -> Result<TelemetryCapabilities, String> {
-    use sysmon_core::platform::{create_native_probe, PlatformProbe};
-
-    let probe = create_native_probe().map_err(|err| err.to_string())?;
-    Ok(probe.capabilities())
-}
-
 /// Parses a UI process-action string into `sysmon_core::ProcessAction`.
 pub fn parse_process_action(action: &str) -> Result<ProcessAction, String> {
     match action {
@@ -106,8 +86,14 @@ pub fn parse_process_action(action: &str) -> Result<ProcessAction, String> {
 
 /// Returns runtime telemetry and process-control capabilities for the host OS.
 #[tauri::command]
-pub fn get_capabilities() -> Result<TelemetryCapabilities, String> {
-    probe_capabilities()
+pub async fn get_capabilities(
+    state: tauri::State<'_, AppState>,
+) -> Result<TelemetryCapabilities, String> {
+    let collector = state.collector.clone();
+    collector
+        .capabilities()
+        .await
+        .map_err(|err| format!("{err:#}"))
 }
 
 /// Subscribes a frontend IPC channel to raw `bincode`-encoded `SystemSnapshot` frames.

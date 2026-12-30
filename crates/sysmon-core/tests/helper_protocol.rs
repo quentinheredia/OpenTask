@@ -4,16 +4,19 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{self, Cursor};
-use std::net::{SocketAddr, TcpListener};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::process::Command;
 use std::thread;
 
 use sysmon_core::platform::helper_protocol::{
-    read_message, serve, write_message, HelperClient, Request, Response,
+    read_message, serve, write_message, HelperClient, Request, Response, WireAction,
 };
 use sysmon_core::platform::linux::LinuxProbe;
-use sysmon_core::platform::{is_permission_denied, PlatformProbe, ProcessAction};
+use sysmon_core::platform::{
+    is_permission_denied, is_process_replaced, PlatformProbe, ProcessAction,
+};
 use sysmon_core::{
-    Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
+    PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
 };
 
@@ -93,7 +96,13 @@ fn helper_errors_come_back_as_errors() {
     let mut client = HelperClient::connect(helper).unwrap();
 
     let err = client
-        .execute_action(0, ProcessAction::Terminate)
+        .execute_action(
+            ProcessKey {
+                pid: 0,
+                start_time_ticks: 1,
+            },
+            ProcessAction::Terminate,
+        )
         .unwrap_err();
     assert!(format!("{err:#}").contains("not a process id"), "{err:#}");
     assert!(client
@@ -128,7 +137,7 @@ impl PlatformProbe for RefusingProbe {
         self.0.fetch_process_details(key)
     }
 
-    fn execute_action(&self, _pid: Pid, _action: ProcessAction) -> anyhow::Result<()> {
+    fn execute_action(&self, _key: ProcessKey, _action: ProcessAction) -> anyhow::Result<()> {
         Err(io::Error::from(io::ErrorKind::PermissionDenied).into())
     }
 }
@@ -138,10 +147,66 @@ fn a_refused_action_is_still_a_permission_error_after_the_socket() {
     let helper = start_helper_with(RefusingProbe(LinuxProbe::new().unwrap()), my_uid());
     let client = HelperClient::connect(helper).unwrap();
 
+    let key = ProcessKey {
+        pid: 1,
+        start_time_ticks: 1,
+    };
     let err = client
-        .execute_action(1, ProcessAction::Suspend)
+        .execute_action(key, ProcessAction::Suspend)
         .unwrap_err();
     assert!(is_permission_denied(&err), "{err:#}");
+    assert!(!is_process_replaced(&err), "{err:#}");
+}
+
+#[test]
+fn an_action_through_the_helper_reaches_only_the_process_the_key_names() {
+    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let mut client = HelperClient::connect(start_helper()).unwrap();
+    let mut deltas = Vec::new();
+    client
+        .poll_fast_metrics(&mut SystemMetrics::default(), &mut deltas)
+        .unwrap();
+    let key = deltas
+        .iter()
+        .find(|d| d.key.pid == child.id())
+        .expect("child is listed")
+        .key;
+
+    let replaced = ProcessKey {
+        start_time_ticks: key.start_time_ticks + 1,
+        ..key
+    };
+    let err = client
+        .execute_action(replaced, ProcessAction::ForceKill)
+        .unwrap_err();
+    assert!(is_process_replaced(&err), "{err:#}");
+    assert!(!is_permission_denied(&err), "{err:#}");
+    assert!(child.try_wait().unwrap().is_none(), "the child still runs");
+
+    client
+        .execute_action(key, ProcessAction::ForceKill)
+        .unwrap();
+    assert!(!child.wait().unwrap().success());
+}
+
+/// The helper outlives an update of the app, so it can meet an app that still
+/// names a process by PID alone.
+#[test]
+fn an_action_that_names_only_a_pid_is_refused() {
+    let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+    let mut stream = TcpStream::connect(start_helper()).unwrap();
+    let mut scratch = Vec::new();
+    let request = Request::Action {
+        pid: child.id(),
+        action: WireAction::ForceKill,
+    };
+    write_message(&mut stream, &request, &mut scratch).unwrap();
+
+    let response: Response = read_message(&mut stream, &mut scratch).unwrap();
+    assert!(matches!(response, Response::Action(Err(_))), "{response:?}");
+    assert!(child.try_wait().unwrap().is_none(), "the child still runs");
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 /// Any app on the device can reach the port.

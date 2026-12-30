@@ -22,7 +22,11 @@ export interface TelemetryBridge {
   ): Promise<import('./types').ProcessHistoryDto | null>;
   getProcessDetails(pid: number, startTimeTicks: bigint): Promise<ProcessDetails>;
   subscribeTelemetry(onFrame: (bytes: Uint8Array) => void): Promise<() => void>;
-  dispatchProcessAction(pid: number, action: ProcessActionCommand): Promise<void>;
+  dispatchProcessAction(
+    pid: number,
+    startTimeTicks: bigint,
+    action: ProcessActionCommand,
+  ): Promise<void>;
 }
 
 function hasTauriInternals(): boolean {
@@ -90,8 +94,16 @@ export const tauriBridge: TelemetryBridge = {
     };
   },
 
-  async dispatchProcessAction(pid: number, action: ProcessActionCommand): Promise<void> {
-    await invoke('dispatch_process_action', { pid, action });
+  async dispatchProcessAction(
+    pid: number,
+    startTimeTicks: bigint,
+    action: ProcessActionCommand,
+  ): Promise<void> {
+    await invoke('dispatch_process_action', {
+      pid,
+      startTimeTicks: startTimeTicks.toString(),
+      action,
+    });
   },
 };
 

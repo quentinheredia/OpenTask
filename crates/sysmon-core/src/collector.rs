@@ -14,8 +14,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::model::{
-    MetricRingBuffer, Pid, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo,
-    SystemMetrics, SystemSnapshot, TelemetryCapabilities,
+    MetricRingBuffer, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
+    SystemSnapshot, TelemetryCapabilities,
 };
 use crate::platform::{PlatformProbe, ProcessAction};
 
@@ -93,7 +93,7 @@ struct Shared {
 /// Work for the collector thread, which owns the probe.
 enum Request {
     Action {
-        pid: Pid,
+        key: ProcessKey,
         action: ProcessAction,
         reply: oneshot::Sender<Result<()>>,
     },
@@ -150,17 +150,18 @@ impl CollectorHandle {
         lock(&self.shared.histories).processes.get(&key).cloned()
     }
 
-    /// Runs `action` on the collector thread and resolves with the probe's result.
-    pub async fn dispatch_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        self.request(|reply| Request::Action { pid, action, reply })?
+    /// Runs `action` on the process `key` names, on the collector thread, and
+    /// resolves with the probe's result.
+    pub async fn dispatch_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
+        self.request(|reply| Request::Action { key, action, reply })?
             .await
             .map_err(|_| collector_stopped())?
     }
 
     /// `dispatch_action` for callers outside an async runtime. Panics if
     /// called from inside one (tokio's `blocking_recv` rule).
-    pub fn blocking_dispatch_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        self.request(|reply| Request::Action { pid, action, reply })?
+    pub fn blocking_dispatch_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
+        self.request(|reply| Request::Action { key, action, reply })?
             .blocking_recv()
             .map_err(|_| collector_stopped())?
     }
@@ -295,8 +296,8 @@ impl Collector {
         loop {
             let wait = next_tick.saturating_duration_since(Instant::now());
             match requests.recv_timeout(wait) {
-                Ok(Request::Action { pid, action, reply }) => {
-                    let _ = reply.send(self.probe.execute_action(pid, action));
+                Ok(Request::Action { key, action, reply }) => {
+                    let _ = reply.send(self.probe.execute_action(key, action));
                 }
                 Ok(Request::Details { key, reply }) => {
                     let _ = reply.send(self.probe.fetch_process_details(key));

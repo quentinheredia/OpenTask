@@ -117,7 +117,7 @@ export interface ProcessDetails {
 
 /** What `dispatch_process_action` rejects with. */
 export interface ProcessActionError {
-  kind: 'PermissionDenied' | 'Failed';
+  kind: 'PermissionDenied' | 'ProcessReplaced' | 'Failed';
   message: string;
 }
 

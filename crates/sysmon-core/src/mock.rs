@@ -14,7 +14,7 @@ use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, SocketInfo, SocketProtocol,
     StaticProcessInfo, SystemMetrics, TcpState, TelemetryCapabilities, ThreadInfo,
 };
-use crate::platform::{PlatformProbe, ProcessAction};
+use crate::platform::{PlatformProbe, ProcessAction, ProcessReplaced};
 
 const SLOT_COUNT: usize = 800;
 const PID_BASE: Pid = 1000;
@@ -299,14 +299,17 @@ impl PlatformProbe for MockProbe {
         })
     }
 
-    fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
+    fn execute_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
         let mut slots = self.slots.borrow_mut();
-        let Some(slot) = Self::slot_index(pid)
+        let Some(slot) = Self::slot_index(key.pid)
             .map(|index| &mut slots[index])
             .filter(|slot| slot.alive)
         else {
-            bail!("mock has no running process with pid {pid}");
+            bail!("mock has no running process with pid {}", key.pid);
         };
+        if slot.start_time_ticks != key.start_time_ticks {
+            return Err(ProcessReplaced { pid: key.pid }.into());
+        }
         match action {
             ProcessAction::Suspend => slot.suspended = true,
             ProcessAction::Resume => slot.suspended = false,

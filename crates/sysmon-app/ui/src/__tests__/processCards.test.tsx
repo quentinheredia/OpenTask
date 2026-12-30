@@ -45,7 +45,7 @@ describe('ProcessCards mobile swipe gestures', () => {
     fireEvent.pointerUp(card, { pointerId: 1, clientX: 90 });
 
     expect(onAction).toHaveBeenCalledTimes(1);
-    expect(onAction).toHaveBeenCalledWith(1000, 'suspend');
+    expect(onAction).toHaveBeenCalledWith(SAMPLE_ROWS[0], 'suspend');
 
     onAction.mockClear();
 
@@ -59,7 +59,7 @@ describe('ProcessCards mobile swipe gestures', () => {
     const confirmBtn = screen.getByRole('button', { name: /Confirm Kill/i });
     fireEvent.click(confirmBtn);
     expect(onAction).toHaveBeenCalledTimes(1);
-    expect(onAction).toHaveBeenCalledWith(1000, 'kill');
+    expect(onAction).toHaveBeenCalledWith(SAMPLE_ROWS[0], 'kill');
   });
 });
 

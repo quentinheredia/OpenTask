@@ -15,7 +15,7 @@ import {
   type TelemetryBridge,
 } from './ipc/bridge';
 import { decodeSystemSnapshot } from './ipc/decoder';
-import type { ProcessActionCommand } from './ipc/types';
+import type { MergedProcessRow, ProcessActionCommand } from './ipc/types';
 import { TelemetryStore, type TelemetryViewState } from './store/telemetryStore';
 import { cpuSeverityClass, formatBytes, formatUptime } from './utils/format';
 import { describeActionFailure, PRIVILEGE_LABELS } from './utils/privilege';
@@ -157,7 +157,8 @@ export function App({ bridge = tauriBridge }: AppProps) {
     }
   };
 
-  const handleAction = async (pid: number, action: ProcessActionCommand) => {
+  const handleAction = async (row: MergedProcessRow, action: ProcessActionCommand) => {
+    const { pid } = row;
     if (!bridge.isTauriRuntime()) {
       if (action === 'suspend') {
         mockSuspendedRef.current.add(pid);
@@ -169,10 +170,9 @@ export function App({ bridge = tauriBridge }: AppProps) {
       return;
     }
     try {
-      await bridge.dispatchProcessAction(pid, action);
+      await bridge.dispatchProcessAction(pid, row.startTimeTicks, action);
     } catch (err) {
-      const name = view.rows.find((row) => row.pid === pid)?.name;
-      const target = name ? `${name} (PID ${pid})` : `PID ${pid}`;
+      const target = `${row.name} (PID ${pid})`;
       const mode = view.capabilities?.privilege_mode ?? 'StandardUser';
       toasts.show(describeActionFailure(action, target, err, mode));
     }
@@ -304,14 +304,14 @@ export function App({ bridge = tauriBridge }: AppProps) {
           <>
             <ProcessCards
               rows={filteredRows}
-              onAction={(pid, action) => void handleAction(pid, action)}
+              onAction={(row, action) => void handleAction(row, action)}
               onSelectCard={(row) => setSelectedKey(row.keyString)}
             />
             <MobileTelemetrySheet
               row={selectedRow}
               hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
               details={details}
-              onAction={(pid, action) => void handleAction(pid, action)}
+              onAction={(row, action) => void handleAction(row, action)}
               onClose={() => setSelectedKey(null)}
             />
           </>
@@ -331,7 +331,7 @@ export function App({ bridge = tauriBridge }: AppProps) {
               row={selectedRow}
               hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
               details={details}
-              onAction={(pid, action) => void handleAction(pid, action)}
+              onAction={(row, action) => void handleAction(row, action)}
               onClose={() => setSelectedKey(null)}
             />
           </>

@@ -102,8 +102,8 @@ describe('ProcessTable virtualization, grouping & InspectorDrawer', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: /Freeze/i }));
-    expect(onAction).toHaveBeenCalledWith(row.pid, 'suspend');
+    expect(onAction).toHaveBeenCalledWith(row, 'suspend');
     fireEvent.click(screen.getByRole('button', { name: /Force Kill/i }));
-    expect(onAction).toHaveBeenCalledWith(row.pid, 'kill');
+    expect(onAction).toHaveBeenCalledWith(row, 'kill');
   });
 });

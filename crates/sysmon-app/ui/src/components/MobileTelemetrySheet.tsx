@@ -8,7 +8,7 @@ interface MobileTelemetrySheetProps {
   row: MergedProcessRow | null;
   hasPerPidNet: boolean;
   details: ProcessDetailsState;
-  onAction: (pid: number, action: ProcessActionCommand) => void;
+  onAction: (row: MergedProcessRow, action: ProcessActionCommand) => void;
   onClose: () => void;
 }
 
@@ -75,21 +75,21 @@ export function MobileTelemetrySheet({
           <button
             type="button"
             className="btn btn--warn"
-            onClick={() => onAction(row.pid, isFrozen ? 'resume' : 'suspend')}
+            onClick={() => onAction(row, isFrozen ? 'resume' : 'suspend')}
           >
             {isFrozen ? 'Thaw' : 'Freeze'}
           </button>
           <button
             type="button"
             className="btn"
-            onClick={() => onAction(row.pid, 'terminate')}
+            onClick={() => onAction(row, 'terminate')}
           >
             Terminate
           </button>
           <button
             type="button"
             className="btn btn--crit"
-            onClick={() => onAction(row.pid, 'kill')}
+            onClick={() => onAction(row, 'kill')}
           >
             Kill
           </button>

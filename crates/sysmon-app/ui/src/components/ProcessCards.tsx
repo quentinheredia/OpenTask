@@ -4,7 +4,7 @@ import { cpuSeverityClass, formatBytes, stateLabel } from '../utils/format';
 
 interface ProcessCardsProps {
   rows: readonly MergedProcessRow[];
-  onAction: (pid: number, action: ProcessActionCommand) => void;
+  onAction: (row: MergedProcessRow, action: ProcessActionCommand) => void;
   onSelectCard: (row: MergedProcessRow) => void;
 }
 
@@ -73,7 +73,7 @@ export function ProcessCards({ rows, onAction, onSelectCard }: ProcessCardsProps
 
     if (finalDeltaX <= -SWIPE_THRESHOLD_PX) {
       setConfirmKillKey(null);
-      onAction(row.pid, row.stateChar === 'T' ? 'resume' : 'suspend');
+      onAction(row, row.stateChar === 'T' ? 'resume' : 'suspend');
       return;
     }
 
@@ -161,7 +161,7 @@ export function ProcessCards({ rows, onAction, onSelectCard }: ProcessCardsProps
                         onClick={(e) => {
                           e.stopPropagation();
                           setConfirmKillKey(null);
-                          onAction(row.pid, 'kill');
+                          onAction(row, 'kill');
                         }}
                       >
                         Confirm Kill

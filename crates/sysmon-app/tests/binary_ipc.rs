@@ -90,7 +90,7 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
     let invalid_action = invoke_json(
         &webview,
         "dispatch_process_action",
-        json!({ "pid": 1000u32, "action": "explode" }),
+        json!({ "pid": 1000u32, "startTimeTicks": "1", "action": "explode" }),
     );
     let err = invalid_action.expect_err("unknown process action must fail");
     assert!(
@@ -158,6 +158,34 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
         json!({ "pid": first_key.pid, "startTimeTicks": "1" }),
     );
     assert!(exited.is_err(), "another start time is another process");
+
+    // One off, which a JSON number would round away on Windows. Harmless,
+    // should it ever get through: live, this is the test process.
+    let replaced = invoke_json(
+        &webview,
+        "dispatch_process_action",
+        json!({
+            "pid": first_key.pid,
+            "startTimeTicks": (first_key.start_time_ticks + 1).to_string(),
+            "action": "resume",
+        }),
+    )
+    .expect_err("the PID belongs to another process");
+    assert_eq!(replaced["kind"], "ProcessReplaced", "{replaced}");
+    invoke_json(
+        &webview,
+        "dispatch_process_action",
+        json!({ "pid": first_key.pid, "startTimeTicks": start_time, "action": "resume" }),
+    )
+    .expect("the process the key names is resumed");
+
+    let unreadable = invoke_json(
+        &webview,
+        "dispatch_process_action",
+        json!({ "pid": first_key.pid, "startTimeTicks": "soon", "action": "resume" }),
+    )
+    .expect_err("a start time is a number");
+    assert_eq!(unreadable["kind"], "Failed", "{unreadable}");
 }
 
 /// The default build runs the host's own probe; the mock is opt-in.
@@ -165,7 +193,7 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
 mod live {
     use super::*;
     use sysmon_core::platform::{create_native_probe, PlatformProbe};
-    use sysmon_core::{spawn_collector, CollectorConfig};
+    use sysmon_core::{spawn_collector, CollectorConfig, SystemMetrics};
 
     #[test]
     fn frames_come_from_the_native_probe_and_hold_only_sane_numbers() {
@@ -216,6 +244,16 @@ mod live {
         }) {
             return;
         }
+        let mut deltas = Vec::new();
+        create_native_probe()
+            .unwrap()
+            .poll_fast_metrics(&mut SystemMetrics::default(), &mut deltas)
+            .unwrap();
+        let key = deltas
+            .iter()
+            .find(|d| d.key.pid == protected)
+            .expect("the protected process is listed")
+            .key;
         let mut app = sysmon_app::configure_builder(tauri::test::mock_builder())
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .unwrap();
@@ -228,7 +266,11 @@ mod live {
         let err = invoke_json(
             &webview,
             "dispatch_process_action",
-            json!({ "pid": protected, "action": "priority:0" }),
+            json!({
+                "pid": key.pid,
+                "startTimeTicks": key.start_time_ticks.to_string(),
+                "action": "priority:0",
+            }),
         )
         .unwrap_err();
         assert_eq!(err["kind"], "PermissionDenied", "{err}");

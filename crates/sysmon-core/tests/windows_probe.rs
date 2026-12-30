@@ -5,8 +5,10 @@ use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
 use sysmon_core::platform::windows::WindowsProbe;
-use sysmon_core::platform::{PlatformProbe, ProcessAction};
-use sysmon_core::{ProcessDelta, SystemMetrics};
+use sysmon_core::platform::{
+    is_permission_denied, is_process_replaced, PlatformProbe, ProcessAction,
+};
+use sysmon_core::{ProcessDelta, ProcessKey, SystemMetrics};
 
 fn poll(probe: &mut WindowsProbe) -> (SystemMetrics, Vec<ProcessDelta>) {
     let mut system = SystemMetrics::default();
@@ -17,6 +19,13 @@ fn poll(probe: &mut WindowsProbe) -> (SystemMetrics, Vec<ProcessDelta>) {
 
 fn find(deltas: &[ProcessDelta], pid: u32) -> Option<ProcessDelta> {
     deltas.iter().find(|d| d.key.pid == pid).copied()
+}
+
+/// The child's key as the probe lists it, which is what a front end holds.
+fn key_of(probe: &mut WindowsProbe, child: &Child) -> ProcessKey {
+    find(&poll(probe).1, child.id())
+        .expect("child is listed")
+        .key
 }
 
 fn pinger() -> Child {
@@ -82,6 +91,7 @@ fn static_info_of_the_test_process_is_complete() {
 fn suspend_and_resume_change_the_reported_state() {
     let mut child = pinger();
     let mut probe = WindowsProbe::new().unwrap();
+    let key = key_of(&mut probe, &child);
     let state = |probe: &mut WindowsProbe, want: char| {
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
@@ -93,13 +103,9 @@ fn suspend_and_resume_change_the_reported_state() {
         }
     };
 
-    probe
-        .execute_action(child.id(), ProcessAction::Suspend)
-        .unwrap();
+    probe.execute_action(key, ProcessAction::Suspend).unwrap();
     assert_eq!(state(&mut probe, 'T'), 'T');
-    probe
-        .execute_action(child.id(), ProcessAction::Resume)
-        .unwrap();
+    probe.execute_action(key, ProcessAction::Resume).unwrap();
     assert_ne!(state(&mut probe, 'S'), 'T');
 
     child.kill().unwrap();
@@ -109,16 +115,55 @@ fn suspend_and_resume_change_the_reported_state() {
 #[test]
 fn terminate_ends_the_process() {
     let mut child = pinger();
-    let probe = WindowsProbe::new().unwrap();
-    probe
-        .execute_action(child.id(), ProcessAction::Terminate)
-        .unwrap();
+    let mut probe = WindowsProbe::new().unwrap();
+    let key = key_of(&mut probe, &child);
+    probe.execute_action(key, ProcessAction::Terminate).unwrap();
     assert!(!child.wait().unwrap().success());
+}
+
+/// The PID was reused between the click and the action. One FILETIME unit
+/// (100 ns) apart is another process.
+#[test]
+fn no_action_reaches_a_process_with_another_start_time() {
+    let mut child = pinger();
+    let mut probe = WindowsProbe::new().unwrap();
+    let key = key_of(&mut probe, &child);
+
+    for start_time_ticks in [key.start_time_ticks - 1, key.start_time_ticks + 1] {
+        let picked = ProcessKey {
+            start_time_ticks,
+            ..key
+        };
+        for action in [
+            ProcessAction::Suspend,
+            ProcessAction::Resume,
+            ProcessAction::SetPriority(19),
+            ProcessAction::Terminate,
+            ProcessAction::ForceKill,
+        ] {
+            let err = probe.execute_action(picked, action).unwrap_err();
+            assert!(is_process_replaced(&err), "{action:?}: {err:#}");
+            assert!(!is_permission_denied(&err), "{action:?}: {err:#}");
+            assert!(format!("{err:#}").contains("another process"), "{err:#}");
+        }
+    }
+
+    assert_ne!(find(&poll(&mut probe).1, child.id()).unwrap().state(), 'T');
+    assert!(child.try_wait().unwrap().is_none(), "the child still runs");
+    child.kill().unwrap();
+    child.wait().unwrap();
 }
 
 #[test]
 fn an_action_on_a_pid_that_does_not_exist_is_an_error() {
     let probe = WindowsProbe::new().unwrap();
     // Windows PIDs are multiples of 4; this one is not.
-    assert!(probe.execute_action(3, ProcessAction::Terminate).is_err());
+    let key = ProcessKey {
+        pid: 3,
+        start_time_ticks: 1,
+    };
+    let err = probe
+        .execute_action(key, ProcessAction::Terminate)
+        .unwrap_err();
+    assert!(!is_process_replaced(&err), "{err:#}");
 }

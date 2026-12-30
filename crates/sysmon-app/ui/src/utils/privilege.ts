@@ -37,9 +37,14 @@ export function describeActionFailure(
 ): string {
   const { kind, message } = toActionError(error);
   const attempt = `Could not ${actionVerb(action)} ${target}`;
-  return kind === 'PermissionDenied'
-    ? `${attempt}: permission denied. ${REFUSAL_HINTS[mode]}`
-    : `${attempt}: ${message}`;
+  switch (kind) {
+    case 'PermissionDenied':
+      return `${attempt}: permission denied. ${REFUSAL_HINTS[mode]}`;
+    case 'ProcessReplaced':
+      return `${attempt}: it has exited, and another process now has its PID.`;
+    default:
+      return `${attempt}: ${message}`;
+  }
 }
 
 function toActionError(error: unknown): ProcessActionError {

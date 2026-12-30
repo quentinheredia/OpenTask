@@ -68,7 +68,8 @@ export interface DecodedSystemSnapshot {
 export interface ProcessHistoryDto {
   key: {
     pid: number;
-    start_time_ticks: number;
+    /** A string: a Windows start time exceeds what a JSON number holds exactly. */
+    start_time_ticks: string;
   };
   cpu_percent: number[];
   rss_mib: number[];
@@ -78,6 +79,40 @@ export interface HistoryPayload {
   cpu_total_percent: number[];
   mem_used_percent: number[];
   top_processes?: ProcessHistoryDto[];
+}
+
+export type SocketProtocol = 'Tcp' | 'Tcp6' | 'Udp' | 'Udp6';
+
+export type TcpState =
+  | 'Listen'
+  | 'SynSent'
+  | 'SynReceived'
+  | 'Established'
+  | 'FinWait1'
+  | 'FinWait2'
+  | 'CloseWait'
+  | 'Closing'
+  | 'LastAck'
+  | 'TimeWait'
+  | 'Closed';
+
+export interface SocketInfo {
+  protocol: SocketProtocol;
+  local_addr: string;
+  remote_addr: string | null;
+  state: TcpState | null;
+}
+
+export interface ThreadInfo {
+  tid: number;
+  state_code: number;
+  cpu_time_ms: number;
+}
+
+export interface ProcessDetails {
+  /** `null` when the OS will not say, which is not the same as having none. */
+  sockets: SocketInfo[] | null;
+  threads: ThreadInfo[];
 }
 
 export type ProcessActionCommand =

@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{PlatformProbe, ProcessAction};
 use crate::model::{
-    Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
+    Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
 };
 
@@ -32,6 +32,7 @@ pub enum Request {
     Poll,
     StaticInfo(ProcessKey),
     Action { pid: Pid, action: WireAction },
+    Details(ProcessKey),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -44,6 +45,7 @@ pub enum Response {
     Action(Result<(), String>),
     /// The helper could not poll; the message says why.
     Failed(String),
+    Details(Result<ProcessDetails, String>),
 }
 
 /// `ProcessAction` on the wire. The contract type is not serde, and the
@@ -150,6 +152,11 @@ fn serve_connection(mut stream: UnixStream, probe: &mut impl PlatformProbe) -> i
                     .fetch_static_process_info(key)
                     .map_err(|err| format!("{err:#}")),
             ),
+            Request::Details(key) => Response::Details(
+                probe
+                    .fetch_process_details(key)
+                    .map_err(|err| format!("{err:#}")),
+            ),
             Request::Action { pid, action } => Response::Action(
                 probe
                     .execute_action(pid, action.into())
@@ -223,6 +230,13 @@ impl PlatformProbe for HelperClient {
     fn fetch_static_process_info(&mut self, key: ProcessKey) -> Result<StaticProcessInfo> {
         match self.call(&Request::StaticInfo(key))? {
             Response::StaticInfo(result) => result.map_err(|reason| anyhow!("helper: {reason}")),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {
+        match self.call(&Request::Details(key))? {
+            Response::Details(result) => result.map_err(|reason| anyhow!("helper: {reason}")),
             other => Err(unexpected(other)),
         }
     }

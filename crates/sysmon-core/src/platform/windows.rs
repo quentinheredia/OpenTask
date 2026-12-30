@@ -9,7 +9,9 @@
 //! allocates nothing.
 //!
 //! Cold path: `QueryFullProcessImageNameW`, the token's user via
-//! `LookupAccountSidW`, and the Windows services hosted by the process.
+//! `LookupAccountSidW`, and the Windows services hosted by the process. For the
+//! inspector, the thread array of a fresh snapshot and the socket tables
+//! (`windows_sockets.rs`).
 //!
 //! The ntdll functions and the full `SYSTEM_PROCESS_INFORMATION` layout are
 //! declared here: `windows-sys` exposes only the documented, truncated struct
@@ -41,10 +43,11 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_TERMINATE,
 };
 
+use super::windows_sockets::sockets_of;
 use super::{PlatformProbe, ProcessAction};
 use crate::model::{
-    Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
-    TelemetryCapabilities,
+    Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
+    TelemetryCapabilities, ThreadInfo,
 };
 use crate::rates::{RateTracker, RawCounters};
 
@@ -134,6 +137,7 @@ struct SystemThreadInformation {
 const THREAD_STATE_WAITING: u32 = 5;
 const WAIT_REASON_SUSPENDED: u32 = 5;
 const THREAD_STATE_RUNNING: u32 = 2;
+const THREAD_STATE_TERMINATED: u32 = 4;
 
 /// `SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION`, one per logical processor.
 #[repr(C)]
@@ -157,6 +161,7 @@ impl ProcessorTimes {
 
 /// 100 ns units (FILETIME, LARGE_INTEGER times) to nanoseconds.
 const NANOS_PER_UNIT: u64 = 100;
+const UNITS_PER_MILLI: u64 = 10_000;
 const PROCESS_BUF_BYTES: usize = 512 * 1024;
 const EXPECTED_PROCESSES: usize = 1_024;
 const SERVICE_MAP_TTL: Duration = Duration::from_secs(5);
@@ -189,7 +194,7 @@ impl WindowsProbe {
                 // NtQuerySystemInformation lists every process without elevation.
                 can_read_all_processes: true,
                 has_per_pid_network: false,
-                has_socket_table: false,
+                has_socket_table: true,
                 can_suspend_resume: true,
                 has_system_cpu: true,
                 privilege_mode: if elevated {
@@ -397,6 +402,20 @@ impl PlatformProbe for WindowsProbe {
         })
     }
 
+    fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {
+        self.query_processes()?;
+        let (_, threads) = self
+            .find_in_snapshot(key)
+            .ok_or_else(|| anyhow!("pid {} has exited", key.pid))?;
+        let mut threads: Vec<ThreadInfo> = threads.iter().map(thread_info).collect();
+        threads.sort_unstable_by_key(|thread| (std::cmp::Reverse(thread.cpu_time_ms), thread.tid));
+        Ok(ProcessDetails {
+            // Readable for every process, without elevation.
+            sockets: Some(sockets_of(key.pid)?),
+            threads,
+        })
+    }
+
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
         let access = match action {
             ProcessAction::Suspend | ProcessAction::Resume => PROCESS_SUSPEND_RESUME,
@@ -442,6 +461,18 @@ impl WindowsProbe {
     /// Image name and parent PID of `key` from the last snapshot (cold path),
     /// or `None` if that process instance is not in it.
     fn snapshot_entry(&self, key: ProcessKey) -> Option<(String, Pid)> {
+        let (process, _) = self.find_in_snapshot(key)?;
+        Some((
+            image_name(process),
+            process.inherited_from_unique_process_id as Pid,
+        ))
+    }
+
+    /// `key`'s entry in the last snapshot and the threads that follow it.
+    fn find_in_snapshot(
+        &self,
+        key: ProcessKey,
+    ) -> Option<(&SystemProcessInformation, &[SystemThreadInformation])> {
         let buf_bytes = self.process_buf.len() * size_of::<u64>();
         let base = self.process_buf.as_ptr().cast::<u8>();
         let mut offset = 0usize;
@@ -451,10 +482,7 @@ impl WindowsProbe {
             if process.unique_process_id as Pid == key.pid
                 && process.create_time as u64 == key.start_time_ticks
             {
-                return Some((
-                    image_name(process),
-                    process.inherited_from_unique_process_id as Pid,
-                ));
+                return Some((process, threads_of(base, offset, buf_bytes, process)));
             }
             if process.next_entry_offset == 0 {
                 return None;
@@ -531,6 +559,18 @@ fn delta_for(
         net_tx_bps: 0,
         thread_count: process.number_of_threads,
         state_code: state_of(threads),
+    }
+}
+
+fn thread_info(thread: &SystemThreadInformation) -> ThreadInfo {
+    ThreadInfo {
+        tid: thread.client_id[1] as u32,
+        state_code: if thread.thread_state == THREAD_STATE_TERMINATED {
+            b'Z'
+        } else {
+            state_of(std::slice::from_ref(thread))
+        },
+        cpu_time_ms: (thread.kernel_time + thread.user_time) as u64 / UNITS_PER_MILLI,
     }
 }
 

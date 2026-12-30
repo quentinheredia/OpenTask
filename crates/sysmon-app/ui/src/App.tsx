@@ -1,11 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { MobileTelemetrySheet } from './components/MobileTelemetrySheet';
 import { ProcessCards } from './components/ProcessCards';
 import { ProcessTable, type SortDirection, type SortField } from './components/ProcessTable';
 import { SparklineCanvas } from './components/SparklineCanvas';
 import { TimeTravelScrubber } from './components/TimeTravelScrubber';
-import { createBrowserMockSnapshot, tauriBridge, type TelemetryBridge } from './ipc/bridge';
+import { useProcessDetails, type FetchProcessDetails } from './hooks/useProcessDetails';
+import {
+  createBrowserMockDetails,
+  createBrowserMockSnapshot,
+  tauriBridge,
+  type TelemetryBridge,
+} from './ipc/bridge';
 import { decodeSystemSnapshot } from './ipc/decoder';
 import type { ProcessActionCommand } from './ipc/types';
 import { TelemetryStore, type TelemetryViewState } from './store/telemetryStore';
@@ -128,6 +134,15 @@ export function App({ bridge = tauriBridge }: AppProps) {
     }
     return view.rows.find((r) => r.keyString === selectedKey) ?? null;
   }, [view.rows, selectedKey]);
+
+  const fetchDetails = useCallback<FetchProcessDetails>(
+    (pid, startTimeTicks) =>
+      bridge.isTauriRuntime()
+        ? bridge.getProcessDetails(pid, startTimeTicks)
+        : Promise.resolve(createBrowserMockDetails(pid)),
+    [bridge],
+  );
+  const details = useProcessDetails(fetchDetails, selectedRow, !view.isScrubbing);
 
   const handleSortChange = (field: SortField) => {
     if (sortField === field) {
@@ -282,6 +297,7 @@ export function App({ bridge = tauriBridge }: AppProps) {
             <MobileTelemetrySheet
               row={selectedRow}
               hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+              details={details}
               onAction={(pid, action) => void handleAction(pid, action)}
               onClose={() => setSelectedKey(null)}
             />
@@ -301,6 +317,7 @@ export function App({ bridge = tauriBridge }: AppProps) {
             <InspectorDrawer
               row={selectedRow}
               hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+              details={details}
               onAction={(pid, action) => void handleAction(pid, action)}
               onClose={() => setSelectedKey(null)}
             />

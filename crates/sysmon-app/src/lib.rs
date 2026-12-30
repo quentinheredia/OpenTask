@@ -3,9 +3,9 @@
 pub mod commands;
 
 pub use commands::{
-    dispatch_process_action, get_capabilities, get_history, get_process_history,
-    get_static_catalog, parse_process_action, subscribe_telemetry, AppState, HistoryDto,
-    ProcessHistoryDto,
+    dispatch_process_action, get_capabilities, get_history, get_process_details,
+    get_process_history, get_static_catalog, parse_process_action, subscribe_telemetry, AppState,
+    HistoryDto, ProcessHistoryDto, ProcessKeyDto,
 };
 
 use sysmon_core::{spawn_collector, CollectorConfig};
@@ -33,6 +33,7 @@ pub fn configure_builder_with_config<R: tauri::Runtime>(
             commands::get_static_catalog,
             commands::get_history,
             commands::get_process_history,
+            commands::get_process_details,
             commands::dispatch_process_action,
         ])
 }

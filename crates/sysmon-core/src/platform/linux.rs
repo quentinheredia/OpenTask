@@ -15,6 +15,7 @@ use anyhow::{bail, Context, Result};
 use rustc_hash::FxHashMap;
 use rustix::fs::{openat, Mode, OFlags, RawDir, SeekFrom, CWD};
 
+use super::proc_details::read_process_details;
 use super::procfs::{
     self, fill_memory, normalize_state, parse_meminfo, parse_pid_io, parse_pid_stat,
     parse_thermal_millidegrees, parse_uptime, CpuSampler,
@@ -22,7 +23,7 @@ use super::procfs::{
 use super::unix_io::read_file;
 use super::{PlatformProbe, ProcessAction};
 use crate::model::{
-    Pid, PrivilegeMode, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics,
+    Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
 };
 use crate::rates::{RateTracker, RawCounters};
@@ -210,6 +211,10 @@ impl PlatformProbe for LinuxProbe {
         })
     }
 
+    fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {
+        read_process_details(key)
+    }
+
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
         use rustix::process::{kill_process, setpriority_process, Signal};
         // 0 would signal our own process group, and a pid above i32::MAX
@@ -318,7 +323,8 @@ fn detect_capabilities() -> TelemetryCapabilities {
     TelemetryCapabilities {
         can_read_all_processes: root,
         has_per_pid_network: false,
-        has_socket_table: false,
+        // Our own processes always; others' with root.
+        has_socket_table: true,
         // Our own processes always; others' with root or CAP_KILL.
         can_suspend_resume: true,
         has_system_cpu: true,

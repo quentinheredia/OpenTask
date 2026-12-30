@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use sysmon_core::collector::ProcessHistory;
-use sysmon_core::{CollectorHandle, Pid, ProcessAction, ProcessKey, TelemetryCapabilities};
+use sysmon_core::{
+    CollectorHandle, Pid, ProcessAction, ProcessDetails, ProcessKey, TelemetryCapabilities,
+};
 use tauri::ipc::{Channel, InvokeResponseBody, Response};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -9,10 +11,37 @@ pub struct AppState {
     pub collector: CollectorHandle,
 }
 
+/// A `ProcessKey` for JSON. The start time is a string because a JavaScript
+/// number is exact only to 2^53, and a Windows start time is larger.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProcessKeyDto {
+    pub pid: Pid,
+    pub start_time_ticks: String,
+}
+
+impl From<ProcessKey> for ProcessKeyDto {
+    fn from(key: ProcessKey) -> Self {
+        Self {
+            pid: key.pid,
+            start_time_ticks: key.start_time_ticks.to_string(),
+        }
+    }
+}
+
+fn parse_key(pid: Pid, start_time_ticks: &str) -> Result<ProcessKey, String> {
+    let start_time_ticks = start_time_ticks
+        .parse()
+        .map_err(|_| format!("invalid process start time: {start_time_ticks}"))?;
+    Ok(ProcessKey {
+        pid,
+        start_time_ticks,
+    })
+}
+
 /// Serializable per-process historical series derived from `ProcessHistory`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProcessHistoryDto {
-    pub key: ProcessKey,
+    pub key: ProcessKeyDto,
     pub cpu_percent: Vec<f32>,
     pub rss_mib: Vec<f32>,
 }
@@ -20,7 +49,7 @@ pub struct ProcessHistoryDto {
 impl From<ProcessHistory> for ProcessHistoryDto {
     fn from(history: ProcessHistory) -> Self {
         Self {
-            key: history.key,
+            key: history.key.into(),
             cpu_percent: history.cpu_percent.iter_chronological().collect(),
             rss_mib: history.rss_mib.iter_chronological().collect(),
         }
@@ -40,7 +69,7 @@ fn probe_capabilities() -> Result<TelemetryCapabilities, String> {
     Ok(TelemetryCapabilities {
         can_read_all_processes: true,
         has_per_pid_network: true,
-        has_socket_table: false,
+        has_socket_table: true,
         can_suspend_resume: true,
         has_system_cpu: true,
         privilege_mode: sysmon_core::PrivilegeMode::StandardUser,
@@ -134,15 +163,28 @@ pub fn get_history(state: tauri::State<'_, AppState>) -> HistoryDto {
 pub fn get_process_history(
     state: tauri::State<'_, AppState>,
     pid: Pid,
-    start_time_ticks: u64,
-) -> Option<ProcessHistoryDto> {
-    state
+    start_time_ticks: String,
+) -> Result<Option<ProcessHistoryDto>, String> {
+    let key = parse_key(pid, &start_time_ticks)?;
+    Ok(state
         .collector
-        .process_history(ProcessKey {
-            pid,
-            start_time_ticks,
-        })
-        .map(ProcessHistoryDto::from)
+        .process_history(key)
+        .map(ProcessHistoryDto::from))
+}
+
+/// Returns one process's open sockets and threads, read now.
+#[tauri::command]
+pub async fn get_process_details(
+    state: tauri::State<'_, AppState>,
+    pid: Pid,
+    start_time_ticks: String,
+) -> Result<ProcessDetails, String> {
+    let key = parse_key(pid, &start_time_ticks)?;
+    let collector = state.collector.clone();
+    collector
+        .fetch_process_details(key)
+        .await
+        .map_err(|err| format!("{err:#}"))
 }
 
 /// Validates and dispatches a process control signal/action via the collector thread.

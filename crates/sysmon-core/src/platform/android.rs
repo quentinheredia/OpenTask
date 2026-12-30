@@ -16,11 +16,13 @@ use rustix::fs::CWD;
 use super::android_apps::{android_user_name, RunningAppProcess};
 use super::android_sandbox::{SandboxReader, HELPER_SOCKET_NAME};
 use super::helper_protocol::HelperClient;
+use super::proc_details::read_process_details;
 use super::procfs::{self, normalize_state, parse_pid_stat};
 use super::unix_io::read_file;
 use super::{PlatformProbe, ProcessAction};
 use crate::model::{
-    Pid, ProcessDelta, ProcessKey, StaticProcessInfo, SystemMetrics, TelemetryCapabilities,
+    Pid, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
+    TelemetryCapabilities,
 };
 use crate::rates::{RateTracker, RawCounters};
 
@@ -47,6 +49,16 @@ impl AndroidProbe {
             nanos_per_tick: 1_000_000_000 / rustix::param::clock_ticks_per_second().max(1),
             page_size: rustix::param::page_size() as u64,
         })
+    }
+
+    fn require_own_process(&self, key: ProcessKey) -> Result<()> {
+        if key.pid != self.own_pid {
+            bail!(
+                "pid {} is another app's; sandboxed apps see only their own process",
+                key.pid
+            );
+        }
+        Ok(())
     }
 
     fn own_process(&mut self) -> Result<ProcessDelta> {
@@ -110,12 +122,7 @@ impl PlatformProbe for AndroidProbe {
         if let Some(helper) = &mut self.helper {
             return helper.fetch_static_process_info(key);
         }
-        if key.pid != self.own_pid {
-            bail!(
-                "pid {} is another app's; sandboxed apps see only their own process",
-                key.pid
-            );
-        }
+        self.require_own_process(key)?;
         let len = read_file(CWD, c"/proc/self/stat", &mut self.buf)?;
         let stat_bytes = &self.buf[..len];
         let parent_pid = parse_pid_stat(stat_bytes)?.ppid;
@@ -152,6 +159,14 @@ impl PlatformProbe for AndroidProbe {
             cmdline,
             user,
         })
+    }
+
+    fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {
+        if let Some(helper) = &mut self.helper {
+            return helper.fetch_process_details(key);
+        }
+        self.require_own_process(key)?;
+        read_process_details(key)
     }
 
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {

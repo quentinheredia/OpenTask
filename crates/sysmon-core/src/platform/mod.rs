@@ -46,8 +46,17 @@ pub trait PlatformProbe: Send {
     /// that process instance has exited.
     fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails>;
 
-    /// Dispatch OS signal / Win32 API / Android control action.
+    /// Dispatch OS signal / Win32 API / Android control action. A refusal by
+    /// the OS carries an `io::Error` that `is_permission_denied` recognises.
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()>;
+}
+
+/// Whether `err` comes from the OS refusing access (`EPERM`, `EACCES`,
+/// `ERROR_ACCESS_DENIED`) rather than from, say, a process that has exited.
+pub fn is_permission_denied(err: &anyhow::Error) -> bool {
+    err.chain()
+        .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
+        .any(|cause| cause.kind() == std::io::ErrorKind::PermissionDenied)
 }
 
 // ==========================================================

@@ -3,7 +3,7 @@
 //! Runs on Linux, where abstract sockets and `/proc` behave as on Android.
 #![cfg(target_os = "linux")]
 
-use std::io::Cursor;
+use std::io::{self, Cursor};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::net::{SocketAddr, UnixListener};
 use std::thread;
@@ -12,13 +12,20 @@ use sysmon_core::platform::helper_protocol::{
     read_message, serve, write_message, HelperClient, Request, Response,
 };
 use sysmon_core::platform::linux::LinuxProbe;
-use sysmon_core::platform::{PlatformProbe, ProcessAction};
-use sysmon_core::{PrivilegeMode, ProcessKey, SystemMetrics};
+use sysmon_core::platform::{is_permission_denied, PlatformProbe, ProcessAction};
+use sysmon_core::{
+    Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
+    TelemetryCapabilities,
+};
 
 fn start_helper(name: &str) {
+    start_helper_with(name, LinuxProbe::new().unwrap());
+}
+
+fn start_helper_with(name: &str, probe: impl PlatformProbe + 'static) {
     let addr = SocketAddr::from_abstract_name(name.as_bytes()).unwrap();
     let listener = UnixListener::bind_addr(&addr).unwrap();
-    thread::spawn(move || serve(listener, LinuxProbe::new().unwrap()));
+    thread::spawn(move || serve(listener, probe));
 }
 
 #[test]
@@ -93,4 +100,45 @@ fn helper_errors_come_back_as_errors() {
             start_time_ticks: 1
         })
         .is_err());
+}
+
+/// A probe whose every action the OS refuses.
+struct RefusingProbe(LinuxProbe);
+
+impl PlatformProbe for RefusingProbe {
+    fn capabilities(&self) -> TelemetryCapabilities {
+        self.0.capabilities()
+    }
+
+    fn poll_fast_metrics(
+        &mut self,
+        system_out: &mut SystemMetrics,
+        process_deltas: &mut Vec<ProcessDelta>,
+    ) -> anyhow::Result<()> {
+        self.0.poll_fast_metrics(system_out, process_deltas)
+    }
+
+    fn fetch_static_process_info(&mut self, key: ProcessKey) -> anyhow::Result<StaticProcessInfo> {
+        self.0.fetch_static_process_info(key)
+    }
+
+    fn fetch_process_details(&mut self, key: ProcessKey) -> anyhow::Result<ProcessDetails> {
+        self.0.fetch_process_details(key)
+    }
+
+    fn execute_action(&self, _pid: Pid, _action: ProcessAction) -> anyhow::Result<()> {
+        Err(io::Error::from(io::ErrorKind::PermissionDenied).into())
+    }
+}
+
+#[test]
+fn a_refused_action_is_still_a_permission_error_after_the_socket() {
+    let name = format!("sysmon_test_helper_refuse_{}", std::process::id());
+    start_helper_with(&name, RefusingProbe(LinuxProbe::new().unwrap()));
+    let client = HelperClient::connect(name.as_bytes()).unwrap();
+
+    let err = client
+        .execute_action(1, ProcessAction::Suspend)
+        .unwrap_err();
+    assert!(is_permission_denied(&err), "{err:#}");
 }

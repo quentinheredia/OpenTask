@@ -115,6 +115,12 @@ export interface ProcessDetails {
   threads: ThreadInfo[];
 }
 
+/** What `dispatch_process_action` rejects with. */
+export interface ProcessActionError {
+  kind: 'PermissionDenied' | 'Failed';
+  message: string;
+}
+
 export type ProcessActionCommand =
   | 'suspend'
   | 'resume'

@@ -101,4 +101,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # Includes zero_alloc.rs for WindowsProbe.
       - run: cargo test --locked -p sysmon-core
+      # The default builds, on the live Windows probe.
+      - run: cargo test --locked -p sysmon-app -p sysmon-tui
+      - run: cargo run --locked -p sysmon-tui -- --ticks 3
       - run: cargo check --locked --workspace

@@ -1,0 +1,46 @@
+//! An action the OS refuses is told apart from one that fails for another
+//! reason, so front ends can say what to do about it.
+#![cfg(any(target_os = "linux", target_os = "windows"))]
+
+use sysmon_core::platform::{
+    create_native_probe, is_permission_denied, PlatformProbe, ProcessAction,
+};
+
+/// A process nobody but the system may control: `System` on Windows, init on
+/// Linux.
+const PROTECTED_PID: u32 = if cfg!(windows) { 4 } else { 1 };
+
+#[cfg(target_os = "linux")]
+fn may_control_everything() -> bool {
+    rustix::process::geteuid().is_root()
+}
+
+/// `System` cannot be opened even by an administrator.
+#[cfg(target_os = "windows")]
+fn may_control_everything() -> bool {
+    false
+}
+
+#[test]
+fn a_protected_process_is_a_permission_error() {
+    if may_control_everything() {
+        return;
+    }
+    // Harmless, should it ever be allowed. Not Resume: Linux lets anyone send
+    // SIGCONT within a session.
+    let err = create_native_probe()
+        .unwrap()
+        .execute_action(PROTECTED_PID, ProcessAction::SetPriority(0))
+        .unwrap_err();
+    assert!(is_permission_denied(&err), "{err:#}");
+}
+
+#[test]
+fn a_missing_process_is_not_a_permission_error() {
+    // Above Linux's largest pid; Windows PIDs are multiples of 4.
+    let err = create_native_probe()
+        .unwrap()
+        .execute_action(2_000_000_001, ProcessAction::Resume)
+        .unwrap_err();
+    assert!(!is_permission_denied(&err), "{err:#}");
+}

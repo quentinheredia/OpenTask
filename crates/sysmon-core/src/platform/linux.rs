@@ -230,6 +230,7 @@ impl PlatformProbe for LinuxProbe {
             ProcessAction::ForceKill => kill_process(target, Signal::Kill),
             ProcessAction::SetPriority(nice) => setpriority_process(Some(target), nice),
         }
+        .map_err(std::io::Error::from)
         .with_context(|| format!("{action:?} on pid {pid}"))
     }
 }

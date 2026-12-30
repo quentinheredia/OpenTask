@@ -4,6 +4,10 @@ export function encodeTestSnapshot(options: {
   includeStatic: boolean;
   deadKeys?: Array<{ pid: number; ticks: bigint }>;
   hasSystemCpu?: boolean;
+  /** Index into `PrivilegeMode`. */
+  privilegeMode?: number;
+  /** Overrides every process's name. */
+  name?: string;
 }): Uint8Array {
   const chunks: number[] = [];
   const pushU8 = (v: number) => chunks.push(v & 0xff);
@@ -34,7 +38,7 @@ export function encodeTestSnapshot(options: {
   pushU8(1);
   const hasSystemCpu = options.hasSystemCpu ?? true;
   pushU8(hasSystemCpu ? 1 : 0);
-  pushU32(0);
+  pushU32(options.privilegeMode ?? 0);
 
   pushU64(1200);
   pushF32(hasSystemCpu ? 33.5 : 0);
@@ -70,7 +74,7 @@ export function encodeTestSnapshot(options: {
       pushU32(1000 + i * 4);
       pushU64(10000 + i);
       pushU32(1);
-      pushString(`mock-worker-${i}`);
+      pushString(options.name ?? `mock-worker-${i}`);
       pushString(`/usr/bin/mock-worker-${i}`);
       pushString(`mock-worker-${i} --run`);
       pushString('sysmon');

@@ -5,7 +5,9 @@ import { ProcessCards } from './components/ProcessCards';
 import { ProcessTable, type SortDirection, type SortField } from './components/ProcessTable';
 import { SparklineCanvas } from './components/SparklineCanvas';
 import { TimeTravelScrubber } from './components/TimeTravelScrubber';
+import { Toasts } from './components/Toasts';
 import { useProcessDetails, type FetchProcessDetails } from './hooks/useProcessDetails';
+import { useToasts } from './hooks/useToasts';
 import {
   createBrowserMockDetails,
   createBrowserMockSnapshot,
@@ -16,6 +18,7 @@ import { decodeSystemSnapshot } from './ipc/decoder';
 import type { ProcessActionCommand } from './ipc/types';
 import { TelemetryStore, type TelemetryViewState } from './store/telemetryStore';
 import { cpuSeverityClass, formatBytes, formatUptime } from './utils/format';
+import { describeActionFailure, PRIVILEGE_LABELS } from './utils/privilege';
 
 const MOBILE_BREAKPOINT_PX = 768;
 
@@ -36,7 +39,8 @@ export function App({ bridge = tauriBridge }: AppProps) {
   const [sortField, setSortField] = useState<SortField>('cpu');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [streamError, setStreamError] = useState<string | null>(null);
+  const toasts = useToasts();
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth < MOBILE_BREAKPOINT_PX : false,
   );
@@ -79,7 +83,7 @@ export function App({ bridge = tauriBridge }: AppProps) {
           }
         } catch (err) {
           if (!disposed) {
-            setActionError(err instanceof Error ? err.message : String(err));
+            setStreamError(err instanceof Error ? err.message : String(err));
           }
         }
       } else {
@@ -154,7 +158,6 @@ export function App({ bridge = tauriBridge }: AppProps) {
   };
 
   const handleAction = async (pid: number, action: ProcessActionCommand) => {
-    setActionError(null);
     if (!bridge.isTauriRuntime()) {
       if (action === 'suspend') {
         mockSuspendedRef.current.add(pid);
@@ -168,10 +171,14 @@ export function App({ bridge = tauriBridge }: AppProps) {
     try {
       await bridge.dispatchProcessAction(pid, action);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      const name = view.rows.find((row) => row.pid === pid)?.name;
+      const target = name ? `${name} (PID ${pid})` : `PID ${pid}`;
+      const mode = view.capabilities?.privilege_mode ?? 'StandardUser';
+      toasts.show(describeActionFailure(action, target, err, mode));
     }
   };
 
+  const privilegeMode = view.capabilities?.privilege_mode;
   const cpuPct = view.system?.cpu_total_percent ?? 0;
   const cpuMeasured = view.capabilities?.has_system_cpu ?? false;
   const memUsed = view.system?.mem_used_bytes ?? 0;
@@ -184,7 +191,13 @@ export function App({ bridge = tauriBridge }: AppProps) {
       <header className="topbar">
         <div className="brand-group">
           <span className="brand-title">SYSMON</span>
-          <span className="badge">{view.capabilities?.privilege_mode ?? 'Connecting'}</span>
+          <span
+            className={`badge ${privilegeMode === 'ElevatedAdminOrRoot' ? 'badge--elevated' : ''}`}
+            data-testid="privilege-badge"
+            title="What sysmon may read and control"
+          >
+            {privilegeMode ? PRIVILEGE_LABELS[privilegeMode] : 'Connecting'}
+          </span>
           <span className="badge num">{view.rows.length} processes</span>
         </div>
 
@@ -279,9 +292,9 @@ export function App({ bridge = tauriBridge }: AppProps) {
             </button>
           ) : null}
         </div>
-        {actionError ? (
+        {streamError ? (
           <span className="badge" style={{ color: 'var(--crit)', borderColor: 'var(--crit)' }}>
-            {actionError}
+            {streamError}
           </span>
         ) : null}
       </div>
@@ -324,6 +337,8 @@ export function App({ bridge = tauriBridge }: AppProps) {
           </>
         )}
       </main>
+
+      <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>
   );
 }

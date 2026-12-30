@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sysmon_core::collector::ProcessHistory;
+use sysmon_core::platform::is_permission_denied;
 use sysmon_core::{
     CollectorHandle, Pid, ProcessAction, ProcessDetails, ProcessKey, TelemetryCapabilities,
 };
@@ -187,17 +188,46 @@ pub async fn get_process_details(
         .map_err(|err| format!("{err:#}"))
 }
 
+/// Why a process action did not happen, so the UI can say what to do about it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ActionErrorKind {
+    PermissionDenied,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionErrorDto {
+    pub kind: ActionErrorKind,
+    pub message: String,
+}
+
+impl From<String> for ActionErrorDto {
+    fn from(message: String) -> Self {
+        Self {
+            kind: ActionErrorKind::Failed,
+            message,
+        }
+    }
+}
+
 /// Validates and dispatches a process control signal/action via the collector thread.
 #[tauri::command]
 pub async fn dispatch_process_action(
     state: tauri::State<'_, AppState>,
     pid: Pid,
     action: String,
-) -> Result<(), String> {
+) -> Result<(), ActionErrorDto> {
     let parsed = parse_process_action(&action)?;
     let collector = state.collector.clone();
     collector
         .dispatch_action(pid, parsed)
         .await
-        .map_err(|err| err.to_string())
+        .map_err(|err| ActionErrorDto {
+            kind: if is_permission_denied(&err) {
+                ActionErrorKind::PermissionDenied
+            } else {
+                ActionErrorKind::Failed
+            },
+            message: format!("{err:#}"),
+        })
 }

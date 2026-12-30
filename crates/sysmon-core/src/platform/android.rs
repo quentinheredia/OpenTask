@@ -172,7 +172,11 @@ impl PlatformProbe for AndroidProbe {
     fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
         match &self.helper {
             Some(helper) => helper.execute_action(pid, action),
-            None => bail!("{action:?} on pid {pid} needs the privileged helper (Shizuku or ADB)"),
+            None => Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "it needs the privileged helper (Shizuku or ADB)",
+            ))
+            .with_context(|| format!("{action:?} on pid {pid}")),
         }
     }
 }

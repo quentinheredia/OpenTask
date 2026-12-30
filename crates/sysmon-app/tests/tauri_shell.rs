@@ -42,3 +42,21 @@ fn get_capabilities_command_returns_telemetry_capabilities() {
             | PrivilegeMode::AndroidShizukuOrAdb
     ));
 }
+
+/// Without this Tauri falls back to `postMessage`, which sends each binary
+/// frame as a JSON array of numbers.
+#[test]
+fn the_content_security_policy_allows_binary_ipc() {
+    let config: serde_json::Value =
+        serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+    let csp = config["app"]["security"]["csp"].as_str().unwrap();
+    let connect = csp
+        .split(';')
+        .find(|directive| directive.trim().starts_with("connect-src"))
+        .expect("a connect-src directive");
+    assert!(connect.contains("ipc:"), "Linux: {connect}");
+    assert!(
+        connect.contains("http://ipc.localhost"),
+        "Windows: {connect}"
+    );
+}

@@ -16,6 +16,8 @@ pub mod helper_protocol;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 mod proc_details;
 #[cfg(any(target_os = "linux", target_os = "android"))]
+mod process_control;
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod unix_io;
 
 #[derive(Debug, Clone, Copy)]
@@ -46,9 +48,12 @@ pub trait PlatformProbe: Send {
     /// that process instance has exited.
     fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails>;
 
-    /// Dispatch OS signal / Win32 API / Android control action. A refusal by
-    /// the OS carries an `io::Error` that `is_permission_denied` recognises.
-    fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()>;
+    /// Dispatch OS signal / Win32 API / Android control action to the process
+    /// `key` names. If its PID now belongs to a process with another start
+    /// time, that one is left alone and the error is `ProcessReplaced`. A
+    /// refusal by the OS carries an `io::Error` that `is_permission_denied`
+    /// recognises.
+    fn execute_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()>;
 }
 
 /// Whether `err` comes from the OS refusing access (`EPERM`, `EACCES`,
@@ -57,6 +62,18 @@ pub fn is_permission_denied(err: &anyhow::Error) -> bool {
     err.chain()
         .filter_map(|cause| cause.downcast_ref::<std::io::Error>())
         .any(|cause| cause.kind() == std::io::ErrorKind::PermissionDenied)
+}
+
+/// The picked process has exited, and its PID was given to another one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the process has exited, and PID {pid} now belongs to another process")]
+pub struct ProcessReplaced {
+    pub pid: Pid,
+}
+
+/// Whether an action was refused because its PID was reused.
+pub fn is_process_replaced(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| cause.is::<ProcessReplaced>())
 }
 
 // ==========================================================

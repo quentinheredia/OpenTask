@@ -43,5 +43,3 @@ table or the READMEs, these are right.
   working session bus it takes half a second. Use `sysmon-tui` there.
 - Another user's disk I/O on Linux reads `0 B/s` when it cannot be read. The
   model has no way to say "not measured" for one process.
-- Actions name a process by PID alone. One that exits and is replaced between
-  the click and the action would take its successor's place.

@@ -7,7 +7,7 @@ request that changes what it says. Rules:
 and [Implementation_phase1.md](Implementation_phase1.md) §1.
 
 **Phase 1 and Phase 2 are complete** ([Implementation_phase2.md](Implementation_phase2.md)).
-Open schema proposals: 1. Blockers: 0.
+Open schema proposals: 0. Blockers: 0.
 
 ---
 
@@ -26,7 +26,10 @@ Changes in `v0.20-contract-v2`, both breaking on the wire:
 - `TelemetryCapabilities` gains `has_system_cpu: bool` between
   `can_suspend_resume` and `privilege_mode` (SCHEMA_PROPOSAL-3).
 
-Changes since lock: additive only (below).
+Changed by `fix/pid-reuse-guard`, breaking for the Rust API but not on the
+wire: actions take a `ProcessKey` (SCHEMA_PROPOSAL-4).
+
+Other changes since lock: additive only (below).
 
 ---
 
@@ -162,7 +165,7 @@ Template: append below, and never edit someone else's proposal except its
     there is no gap.
 - **Breaking:** yes for the Rust API and `dispatch_process_action`. The wire
   format of frames and the golden fixture do not change.
-- **Status:** OPEN
+- **Status:** ACCEPTED by the owner, 2026-12-30 (`fix/pid-reuse-guard`)
 
 ---
 

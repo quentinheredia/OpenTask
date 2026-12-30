@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use rustc_hash::FxHashMap;
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows_sys::Win32::Security::{
     GetTokenInformation, LookupAccountSidW, TokenElevation, TokenUser, SID_NAME_USE,
     TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
@@ -38,8 +38,8 @@ use windows_sys::Win32::System::SystemInformation::{
     GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, SetPriorityClass,
-    TerminateProcess, ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS,
+    GetCurrentProcess, GetProcessTimes, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
+    SetPriorityClass, TerminateProcess, ABOVE_NORMAL_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS,
     HIGH_PRIORITY_CLASS, IDLE_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, PROCESS_NAME_WIN32,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_INFORMATION, PROCESS_SUSPEND_RESUME,
     PROCESS_TERMINATE,
@@ -47,7 +47,7 @@ use windows_sys::Win32::System::Threading::{
 
 use super::windows_net::NetCounters;
 use super::windows_sockets::sockets_of;
-use super::{PlatformProbe, ProcessAction, Traffic};
+use super::{PlatformProbe, ProcessAction, ProcessReplaced, Traffic};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities, ThreadInfo,
@@ -437,13 +437,19 @@ impl PlatformProbe for WindowsProbe {
         })
     }
 
-    fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
+    fn execute_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
         let access = match action {
             ProcessAction::Suspend | ProcessAction::Resume => PROCESS_SUSPEND_RESUME,
             ProcessAction::Terminate | ProcessAction::ForceKill => PROCESS_TERMINATE,
             ProcessAction::SetPriority(_) => PROCESS_SET_INFORMATION,
         };
-        let process = OwnedHandle::open(pid, access)?;
+        let process = OwnedHandle::open(key.pid, access | PROCESS_QUERY_LIMITED_INFORMATION)?;
+        // The handle stays with the process it was opened for, whatever
+        // happens to the PID after this check.
+        if process.creation_time()? != key.start_time_ticks {
+            return Err(ProcessReplaced { pid: key.pid })
+                .with_context(|| format!("{action:?} on pid {}", key.pid));
+        }
         // SAFETY: `process` is an open handle with the access each call needs.
         unsafe {
             match action {
@@ -458,7 +464,7 @@ impl PlatformProbe for WindowsProbe {
                 }
             }
         }
-        .with_context(|| format!("{action:?} on pid {pid}"))
+        .with_context(|| format!("{action:?} on pid {}", key.pid))
     }
 }
 
@@ -638,6 +644,22 @@ impl OwnedHandle {
             return Err(io::Error::last_os_error()).with_context(|| format!("opening pid {pid}"));
         }
         Ok(Self(handle))
+    }
+
+    /// When the process started, in the units of `ProcessKey`. The handle
+    /// needs `PROCESS_QUERY_LIMITED_INFORMATION`.
+    fn creation_time(&self) -> Result<u64> {
+        let zero = FILETIME {
+            dwLowDateTime: 0,
+            dwHighDateTime: 0,
+        };
+        let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+        // SAFETY: the handle is open, and the four outputs are ours.
+        win32_result(unsafe {
+            GetProcessTimes(self.0, &mut created, &mut exited, &mut kernel, &mut user)
+        })
+        .context("GetProcessTimes")?;
+        Ok(u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
     }
 }
 

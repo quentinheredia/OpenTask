@@ -59,7 +59,8 @@ The helper runs as the ADB shell user and listens on `127.0.0.1:47631`, which
 every app on the device can reach. For each connection it looks up the owner
 in `/proc/net/tcp` and answers only the sysmon app's user id, which the start
 script looks up. Reinstalling the app can change that id: start the helper
-again afterwards.
+again afterwards. After an update of sysmon, stop the old helper and start the
+new one: an old one cannot freeze, kill or renice for a new app.
 
 It is not a Unix socket because SELinux lets no app connect to one of the shell
 user's.

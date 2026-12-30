@@ -90,7 +90,7 @@ pub struct DashboardApp {
     mem_history: Vec<u64>,
     selected_index: usize,
     sort_column: SortColumn,
-    pending_kill: Option<Pid>,
+    pending_kill: Option<ProcessKey>,
     status_message: Option<String>,
     quit: bool,
 }
@@ -203,11 +203,16 @@ impl DashboardApp {
         self.rows.get(self.selected_index).map(|row| row.pid)
     }
 
+    pub fn selected_key(&self) -> Option<ProcessKey> {
+        self.rows.get(self.selected_index).map(|row| row.key)
+    }
+
     pub fn sort_column(&self) -> SortColumn {
         self.sort_column
     }
 
-    pub fn pending_kill(&self) -> Option<Pid> {
+    /// The process the open kill question is about.
+    pub fn pending_kill(&self) -> Option<ProcessKey> {
         self.pending_kill
     }
 
@@ -221,20 +226,15 @@ impl DashboardApp {
 
     /// Processes a single keyboard event and optionally dispatches process actions synchronously.
     pub fn handle_key(&mut self, key: KeyEvent, collector: Option<&CollectorHandle>) {
-        if let Some(target_pid) = self.pending_kill {
+        if let Some(target) = self.pending_kill {
             match key.code {
                 KeyCode::Char('y' | 'Y') | KeyCode::Enter => {
                     self.pending_kill = None;
-                    self.dispatch_action(
-                        target_pid,
-                        ProcessAction::ForceKill,
-                        "ForceKill",
-                        collector,
-                    );
+                    self.dispatch_action(target, ProcessAction::ForceKill, "ForceKill", collector);
                 }
                 KeyCode::Char('n' | 'N') | KeyCode::Esc => {
                     self.pending_kill = None;
-                    self.status_message = Some(format!("Cancelled kill for PID {target_pid}"));
+                    self.status_message = Some(format!("Cancelled kill for PID {}", target.pid));
                 }
                 _ => {}
             }
@@ -259,19 +259,20 @@ impl DashboardApp {
                 self.status_message = Some(format!("Sorted by {}", self.sort_column.label()));
             }
             KeyCode::Char('f') => {
-                if let Some(pid) = self.selected_pid() {
-                    self.dispatch_action(pid, ProcessAction::Suspend, "Suspend", collector);
+                if let Some(target) = self.selected_key() {
+                    self.dispatch_action(target, ProcessAction::Suspend, "Suspend", collector);
                 }
             }
             KeyCode::Char('t') => {
-                if let Some(pid) = self.selected_pid() {
-                    self.dispatch_action(pid, ProcessAction::Resume, "Resume", collector);
+                if let Some(target) = self.selected_key() {
+                    self.dispatch_action(target, ProcessAction::Resume, "Resume", collector);
                 }
             }
             KeyCode::Char('K') => {
-                if let Some(pid) = self.selected_pid() {
-                    self.pending_kill = Some(pid);
-                    self.status_message = Some(format!("Confirm ForceKill PID {pid}? [y/N]"));
+                if let Some(target) = self.selected_key() {
+                    self.pending_kill = Some(target);
+                    self.status_message =
+                        Some(format!("Confirm ForceKill PID {}? [y/N]", target.pid));
                 }
             }
             _ => {}
@@ -280,13 +281,14 @@ impl DashboardApp {
 
     fn dispatch_action(
         &mut self,
-        pid: Pid,
+        target: ProcessKey,
         action: ProcessAction,
         label: &str,
         collector: Option<&CollectorHandle>,
     ) {
+        let pid = target.pid;
         if let Some(handle) = collector {
-            match handle.blocking_dispatch_action(pid, action) {
+            match handle.blocking_dispatch_action(target, action) {
                 Ok(()) => {
                     self.status_message = Some(format!("{label} dispatched for PID {pid}"));
                 }
@@ -509,7 +511,7 @@ impl DashboardApp {
     }
 
     fn render_footer(&self, frame: &mut Frame<'_>, area: Rect) {
-        let (text, color) = if let Some(pid) = self.pending_kill {
+        let (text, color) = if let Some(ProcessKey { pid, .. }) = self.pending_kill {
             (
                 format!(
                     "Confirm ForceKill PID {pid}? Press [y / Enter] to Kill, [n / Esc] to Cancel"

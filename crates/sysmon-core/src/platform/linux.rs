@@ -23,7 +23,7 @@ use super::procfs::{
     parse_thermal_millidegrees, parse_uptime, CpuSampler,
 };
 use super::unix_io::read_file;
-use super::{PlatformProbe, ProcessAction, Traffic};
+use super::{process_control, PlatformProbe, ProcessAction, Traffic};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
@@ -236,23 +236,8 @@ impl PlatformProbe for LinuxProbe {
         read_process_details(key)
     }
 
-    fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        use rustix::process::{kill_process, setpriority_process, Signal};
-        // 0 would signal our own process group, and a pid above i32::MAX
-        // would wrap negative: neither is one process.
-        let target = i32::try_from(pid)
-            .ok()
-            .and_then(rustix::process::Pid::from_raw)
-            .with_context(|| format!("{pid} is not a process id"))?;
-        match action {
-            ProcessAction::Suspend => kill_process(target, Signal::Stop),
-            ProcessAction::Resume => kill_process(target, Signal::Cont),
-            ProcessAction::Terminate => kill_process(target, Signal::Term),
-            ProcessAction::ForceKill => kill_process(target, Signal::Kill),
-            ProcessAction::SetPriority(nice) => setpriority_process(Some(target), nice),
-        }
-        .map_err(std::io::Error::from)
-        .with_context(|| format!("{action:?} on pid {pid}"))
+    fn execute_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
+        process_control::execute_action(key, action)
     }
 }
 

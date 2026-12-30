@@ -24,7 +24,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::procfs::parse_net_tcp_uid;
-use super::{is_permission_denied, PlatformProbe, ProcessAction};
+use super::{
+    is_permission_denied, is_process_replaced, PlatformProbe, ProcessAction, ProcessReplaced,
+};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
@@ -41,12 +43,23 @@ const ANSWER_TIMEOUT: Duration = Duration::from_secs(3);
 /// Far above a poll of thousands of processes (~70 bytes each).
 const MAX_MESSAGE_BYTES: u32 = 16 << 20;
 
+/// A helper can outlive an update of the app, so variants keep their places
+/// and new ones go last.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
     Poll,
     StaticInfo(ProcessKey),
-    Action { pid: Pid, action: WireAction },
+    /// From an older app. Always refused: a PID alone can name the wrong
+    /// process.
+    Action {
+        pid: Pid,
+        action: WireAction,
+    },
     Details(ProcessKey),
+    ActionOn {
+        key: ProcessKey,
+        action: WireAction,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -62,6 +75,8 @@ pub enum Response {
     Details(Result<ProcessDetails, String>),
     /// The OS refused the action, even to the helper.
     ActionRefused(String),
+    /// The PID belongs to another process than the one the key names.
+    ProcessReplaced,
 }
 
 /// `ProcessAction` on the wire. The contract type is not serde, and the
@@ -193,7 +208,12 @@ fn serve_connection(mut stream: TcpStream, probe: &mut impl PlatformProbe) -> io
                     .fetch_process_details(key)
                     .map_err(|err| format!("{err:#}")),
             ),
-            Request::Action { pid, action } => match probe.execute_action(pid, action.into()) {
+            Request::Action { pid, .. } => Response::Action(Err(format!(
+                "sysmon is older than its helper and names pid {pid} without its start time; \
+                 update sysmon"
+            ))),
+            Request::ActionOn { key, action } => match probe.execute_action(key, action.into()) {
+                Err(err) if is_process_replaced(&err) => Response::ProcessReplaced,
                 Err(err) if is_permission_denied(&err) => {
                     Response::ActionRefused(format!("{err:#}"))
                 }
@@ -287,13 +307,18 @@ impl PlatformProbe for HelperClient {
         }
     }
 
-    fn execute_action(&self, pid: Pid, action: ProcessAction) -> Result<()> {
-        let request = Request::Action {
-            pid,
+    fn execute_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
+        let request = Request::ActionOn {
+            key,
             action: action.into(),
         };
-        match self.call(&request)? {
+        // A helper from before `ActionOn` hangs up on it.
+        let response = self
+            .call(&request)
+            .context("no answer from the helper; if sysmon was updated, restart the helper")?;
+        match response {
             Response::Action(result) => result.map_err(|reason| anyhow!("helper: {reason}")),
+            Response::ProcessReplaced => Err(ProcessReplaced { pid: key.pid }).context("helper"),
             Response::ActionRefused(reason) => {
                 Err(io::Error::new(io::ErrorKind::PermissionDenied, reason)).context("helper")
             }

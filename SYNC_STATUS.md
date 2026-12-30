@@ -6,6 +6,9 @@ request that changes what it says. Rules:
 [dual_agent_orchestration_protocol.md](dual_agent_orchestration_protocol.md) §6
 and [Implementation_phase1.md](Implementation_phase1.md) §1.
 
+**Phase 1 and Phase 2 are complete** ([Implementation_phase2.md](Implementation_phase2.md)).
+Open schema proposals: 0. Blockers: 0.
+
 ---
 
 ## Contract
@@ -31,8 +34,8 @@ Changes since lock: additive only (below).
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done, Phase 2 tasks 1.2 and 2.1 to 2.3 | `feat/android-packaging` |
-| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5), Phase 2 tasks 1.2, 2.1, 2.3 and 2.4 | `packaging/desktop-bundles` |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | none: Phases 1 and 2 done | `feat/android-packaging` |
+| B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | none: Phases 1 and 2 done | `packaging/desktop-bundles` |
 
 ### Worktree recipe
 
@@ -209,6 +212,7 @@ Template: append below, and never edit someone else's proposal except its
 
 ## Blockers
 
-| Blocker | Blocks | Owner |
-|---|---|---|
-| Repository merge settings not applied | Merge commits are still allowed on GitHub | Owner: the `gh repo edit` command in GITHUB.md, *GitHub settings* |
+None.
+
+For the owner, blocking nothing: merge commits are still allowed on GitHub. The
+`gh repo edit` command in GITHUB.md, *GitHub settings*, turns them off.

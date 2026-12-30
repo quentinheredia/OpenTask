@@ -31,7 +31,7 @@ Changes since lock: none.
 
 | Agent | Owns | Worktree | Current task | Last merged |
 |---|---|---|---|---|
-| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A4 done. A5 (`ci/cargo-matrix`) waits on Actions minutes (see *Blockers*) | `feat/windows-probe` |
+| A `systems-hal` | `crates/sysmon-core/**` | `../OpenTask-agent-a` | A1–A5 done | `ci/cargo-matrix` |
 | B `ui-ipc-shell` | `crates/sysmon-app/**`, `crates/sysmon-tui/**` | `../OpenTask-agent-b` | done (B0–B5) | `feat/terminal-dashboard` (tag in `git tag`) |
 
 ### Worktree recipe
@@ -155,5 +155,4 @@ Template: append below, and never edit someone else's proposal except its
 
 | Blocker | Blocks | Owner |
 |---|---|---|
-| No CI | Every check is run by hand; "CI green against current `main`" cannot be shown | Owner: approve Actions minutes for `ci/cargo-matrix` (Phase 1, A5) |
 | Repository merge settings not applied | Merge commits are still allowed on GitHub | Owner: the `gh repo edit` command in GITHUB.md, *GitHub settings* |

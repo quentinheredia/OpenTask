@@ -83,9 +83,9 @@ The protocol's isolation rules still hold: separate worktrees, separate
 
 ### 0.4 What is not enforced yet
 
-- **No CI.** Every check in 0.2 is run by the author, and the pull request's
-  Checks section quotes the results. A `ci/cargo-matrix` workflow is deferred
-  (section 6).
+- **`test:fails-first`.** CI (`.github/workflows/ci.yml`) runs every check in 0.2
+  on each pull request, but nothing yet checks that a branch's first commit
+  fails. The author pastes that failure into the pull request.
 - **Repository merge settings** (`gh repo edit ...` in GITHUB.md, *GitHub
   settings*) are a person's to apply. Until they are, merge with
   `gh pr merge --squash --delete-branch`.
@@ -342,7 +342,7 @@ worktree from `main` with the recipe in `SYNC_STATUS.md`.
 
 | Item | Why deferred | Where |
 |---|---|---|
-| `ci/cargo-matrix` GitHub Actions workflow (fmt, clippy, test, the six cross-checks) | Needs a decision on Actions minutes for a private repository | Open; listed in `SYNC_STATUS.md` |
-| `test:fails-first` checker (GITHUB.md) | Needs CI first | Open |
+| `ci/cargo-matrix` GitHub Actions workflow (fmt, clippy, test, the six cross-checks) | Needed a decision on Actions minutes for a private repository; the repository is now public | Done: `.github/workflows/ci.yml` |
+| `test:fails-first` checker (GITHUB.md) | Needed CI first | Open |
 | Repository merge settings | A person's to apply | GITHUB.md, *GitHub settings* |
 | Real tests for `linux.rs` on a Linux host | Phase 1, task A2: WSL or CI | Phase 1 |

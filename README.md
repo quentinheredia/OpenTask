@@ -2,7 +2,7 @@
 
 A fast, cross-platform process and resource monitor in Rust, aiming to replace `htop`, `btop` and Windows Task Manager with one codebase for Linux, Windows and Android (x86_64 and aarch64).
 
-> **Status:** Phase 1 in progress. The shared data contract, mock telemetry, rate tracking and the Windows probe (list, name, suspend, resume and terminate every process) are merged, along with the Tauri desktop shell and the terminal dashboard. Linux and Android packaging, eBPF network accounting and CI are Phase 2 and not built yet.
+> **Status:** Phase 1 in progress. The shared data contract, mock telemetry, rate tracking and the Windows probe (list, name, suspend, resume and terminate every process) are merged, along with the Tauri desktop shell and the terminal dashboard. CI runs every check on each pull request. Linux and Android packaging and eBPF network accounting are Phase 2 and not built yet.
 
 ## What it does
 

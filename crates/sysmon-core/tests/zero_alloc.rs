@@ -75,6 +75,13 @@ fn windows_probe_fast_path_allocates_nothing_once_warm() {
     assert_eq!(allocations_in_ten_warm_polls(&mut probe), 0);
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_probe_fast_path_allocates_nothing_once_warm() {
+    let mut probe = sysmon_core::platform::macos::MacosProbe::new().unwrap();
+    assert_eq!(allocations_in_ten_warm_polls(&mut probe), 0);
+}
+
 #[test]
 fn the_counter_sees_an_allocation() {
     let before = ALLOCATIONS.load(Ordering::Relaxed);

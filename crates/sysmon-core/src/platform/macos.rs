@@ -22,7 +22,7 @@ use anyhow::{bail, Context, Result};
 use rustc_hash::FxHashMap;
 
 use super::procfs::cmdline_to_string;
-use super::{PlatformProbe, ProcessAction};
+use super::{PlatformProbe, ProcessAction, ProcessReplaced};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
@@ -322,11 +322,13 @@ impl PlatformProbe for MacosProbe {
         })
     }
 
-    fn fetch_process_details(&mut self, _key: ProcessKey) -> Result<ProcessDetails> {
+    fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {
+        find_process(key)?;
         bail!("sockets and threads are not available on macOS yet")
     }
 
-    fn execute_action(&self, _key: ProcessKey, _action: ProcessAction) -> Result<()> {
+    fn execute_action(&self, key: ProcessKey, _action: ProcessAction) -> Result<()> {
+        find_process(key)?;
         bail!("controlling processes is not available on macOS yet")
     }
 }
@@ -445,7 +447,7 @@ fn find_process(key: ProcessKey) -> Result<KinfoProc> {
         bail!("pid {} has exited", key.pid);
     }
     if found[0].key() != key {
-        bail!("pid {} has exited and been reused", key.pid);
+        return Err(ProcessReplaced { pid: key.pid }.into());
     }
     Ok(found[0])
 }

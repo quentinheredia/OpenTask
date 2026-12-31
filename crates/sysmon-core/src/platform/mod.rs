@@ -117,8 +117,18 @@ pub mod android;
 #[cfg(target_os = "android")]
 pub type NativeProbe = android::AndroidProbe;
 
-#[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "android")))]
-compile_error!("sysmon-core supports Linux, Windows and Android targets only");
+#[cfg(target_os = "macos")]
+pub mod macos;
+#[cfg(target_os = "macos")]
+pub type NativeProbe = macos::MacosProbe;
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_os = "android",
+    target_os = "macos"
+)))]
+compile_error!("sysmon-core supports Linux, Windows, Android and macOS targets only");
 
 /// Factory helper for the collector thread.
 pub fn create_native_probe() -> Result<NativeProbe> {

@@ -1,12 +1,13 @@
 # Proposal: macOS support
 
 **Status: ACCEPTED by the owner, 2026-12-30**, with the four recommendations at
-the end. Step 1 is built (`feat/withheld-readings`); nothing that runs on macOS
-is yet.
+the end. Steps 1 (`feat/withheld-readings`) and 2 (`feat/macos-probe`) are
+built: the terminal dashboard shows a Mac's own processes. The inspector,
+process actions and the desktop app are not.
 
 `sysmon` would run on a Mac and show that Mac's own processes, in the terminal
-dashboard and in a desktop app. Today `sysmon-core` refuses to compile for
-macOS because it has no probe there.
+dashboard and in a desktop app. Before step 2, `sysmon-core` refused to compile
+for macOS because it had no probe there.
 
 The interface itself already works: on 2026-12-30 a scratch build with mock
 data ran as a native window on an Apple Silicon Mac. Filtering, grouping, the
@@ -66,9 +67,9 @@ that user's, 165 of others, mostly root's.
   use of others' processes. `ps` and `top` manage it on macOS because
   Apple installs them as setuid root. `sysmon` should not do that.
 - **System-wide CPU, memory and swap need no privilege.**
-- **As root**, through `sudo sysmon-tui`, the rest should be readable. This is
-  expected, **not measured**: it needs a password on this Mac. Step 2 measures
-  it on a CI runner before anything claims it.
+- **As root**, through `sudo sysmon-tui`, the rest is readable. Step 2 measured
+  it on CI's runners: root reads `launchd`'s memory and threads, and an
+  ordinary user does not.
 - **The desktop app should not run as root.** It stays an ordinary user's app
   and says what it cannot see.
 - **Even root may be refused** when acting on processes that macOS protects.
@@ -129,7 +130,7 @@ Each is its own pull request and leaves `main` working.
 1. **Contract:** `?` in the model, the mock, the terminal dashboard and the app.
    Built.
 2. **Probe:** processes and system metrics, the terminal dashboard, and a macOS
-   CI job. Includes measuring what root can read.
+   CI job. Includes measuring what root can read. Built.
 3. **Inspector and actions:** sockets, threads, signals, renice.
 4. **Desktop app:** `.app`, `.dmg`, docs. Also turns off autocorrect in the
    filter box, where macOS changed `database` to `Database`.
@@ -152,13 +153,13 @@ Each is its own pull request and leaves `main` working.
 | Front ends | `?` shows "n/a" and sorts last | Vitest and the terminal render test |
 | Packages | Install the `.app` from the `.dmg`, start it, wait for the first frame | CI |
 | Whole app | Clicked through by hand next to Activity Monitor | This Mac |
-| x86_64 | Compiled; run only if CI offers an Intel runner | CI |
+| x86_64 | The same tests on an Intel runner | CI |
 
 Each feature starts with a test that fails first, as [GITHUB.md](GITHUB.md)
 requires.
 
 **What this cannot prove:** behaviour on macOS versions older than the CI
-runner's, and Intel Macs if there is no runner for them.
+runner's.
 
 ---
 
@@ -188,6 +189,7 @@ The owner accepted all four recommendations on 2026-12-30.
    but `sysmon` would have to run it continuously and parse output that Apple
    does not promise to keep.
 3. **Oldest macOS supported?** Recommended: the oldest version CI can run.
-   Claiming an older one would be untested.
+   Claiming an older one would be untested. That is macOS 15, on arm64 and
+   x86_64.
 4. **Ship unsigned at first?** Recommended: yes, like the current Linux and
    Windows packages, with the steps to open it in the README.

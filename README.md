@@ -2,7 +2,7 @@
 
 A fast, cross-platform process and resource monitor in Rust, aiming to replace `htop`, `btop` and Windows Task Manager with one codebase for Linux, Windows and Android (x86_64 and aarch64).
 
-> **Status:** ready for v1. Everything below is built and merged for Linux, Windows and Android, and CI builds, installs and runs each package on every pull request. The packages are not signed yet, and some things have not been tried on real hardware: see [what is not verified](Implementation_phase2.md#not-verified).
+> **Status:** ready for v1. Everything below is built and merged for Linux, Windows and Android, and CI builds, installs and runs each package on every pull request. The packages are not signed yet, and some things have not been tried on real hardware: see [what is not verified](Implementation_phase2.md#not-verified). macOS 15 and newer is in progress: only the terminal dashboard, without process control or the inspector ([plan](macos_support_proposal.md)).
 
 ## What it does
 
@@ -69,6 +69,7 @@ sysmon starts with ordinary rights and says "n/a" or "Not measured" for what tho
 | Linux | every process; disk I/O and sockets of your own only | network per process, other users' program paths | [`sysmon-privileges grant`](Linux/README.md#see-more-without-running-the-app-as-root), not root |
 | Windows | every process | network per process, control of other users' processes | [*Run as administrator*](Windows/README.md#run-it-as-administrator) |
 | Android | system memory and sysmon itself | every process, system CPU | [the helper](Android/README.md#start-the-helper), over `adb` or Shizuku |
+| macOS (terminal only) | every process's name, path and user; CPU, memory and disk I/O of your own only | CPU, memory and disk I/O of every process | `sudo`, which runs all of `sysmon-tui` as root |
 
 Read the linked section before granting: it says what you give away.
 
@@ -81,4 +82,4 @@ cargo test --workspace
 cargo test -p sysmon-core --features mock-telemetry   # 800 deterministic mock processes
 ```
 
-In `crates/sysmon-app/ui`: `npm run typecheck`, `npm test` and `npm run build`. CI adds six cross-target checks, native Windows tests, eBPF as root, and the packages ([ci.yml](.github/workflows/ci.yml)).
+In `crates/sysmon-app/ui`: `npm run typecheck`, `npm test` and `npm run build`. CI adds eight cross-target checks, native Windows and macOS tests, eBPF as root, and the packages ([ci.yml](.github/workflows/ci.yml)).

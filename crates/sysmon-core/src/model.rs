@@ -43,7 +43,7 @@ pub struct StaticProcessInfo {
     pub exe_path: String,
     pub cmdline: String,
     pub user: String,
-    pub group_or_container: Option<String>, // Docker/cgroup v2 on Linux, Job/Service on Win, Package on Android
+    pub group_or_container: Option<String>, // Docker/cgroup v2 on Linux, Job/Service on Win, Package on Android, app on macOS
 }
 
 /// Fast-path volatile metrics polled every tick (Zero heap allocations).

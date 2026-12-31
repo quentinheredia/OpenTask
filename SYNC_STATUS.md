@@ -85,11 +85,13 @@ docker run --rm -v "$PWD:/work" -w /work -e CARGO_TARGET_DIR=/work/target/docker
   sh -c 'cargo test --workspace && cargo test -p sysmon-core --features mock-telemetry'
 ```
 
-The container is linux/arm64. It covers Linux tests and all six cross-target
-`cargo check`s. Building `sysmon-app` there also needs Tauri's Linux
-libraries (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`, `libsoup-3.0-dev`,
-`libjavascriptcoregtk-4.1-dev`, `librsvg2-dev`,
+The container is linux/arm64. It covers Linux tests and the six cross-target
+`cargo check`s for Linux, Windows and Android. Building `sysmon-app` there
+also needs Tauri's Linux libraries (`libwebkit2gtk-4.1-dev`, `libgtk-3-dev`,
+`libsoup-3.0-dev`, `libjavascriptcoregtk-4.1-dev`, `librsvg2-dev`,
 `libayatana-appindicator3-dev`).
+
+On a Mac, `cargo test -p sysmon-core -p sysmon-tui` runs natively.
 
 ---
 
@@ -265,6 +267,15 @@ Template: append below, and never edit someone else's proposal except its
   - The app moves between tiers while it runs, so read the capabilities from
     each frame.
   - Messages of the helper protocol and the wire format are unchanged.
+
+- **`feat/macos-probe`:**
+  - `NativeProbe` is `macos::MacosProbe` on macOS. It is the first real probe to
+    send `?` (SCHEMA_PROPOSAL-5): for other users' processes, unless root.
+  - `has_per_pid_network` is always false there. `has_socket_table` and
+    `can_suspend_resume` are false until step 3 of
+    [macos_support_proposal.md](macos_support_proposal.md); until then details
+    and actions return an error.
+  - `group_or_container` is the outermost app bundle, such as `Safari.app`.
 
 ---
 

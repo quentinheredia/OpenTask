@@ -49,6 +49,12 @@ libc = "0.2"
 jni = "0.21"
 ndk-context = "0.1"
 
+# ==========================================================
+# 4. MACOS ONLY (Apple Silicon and Intel)
+# ==========================================================
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [features]
 default = ["ebpf", "etw"]
 # Per-process network on Linux, when privileged. Pure Rust: the eBPF object is

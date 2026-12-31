@@ -73,6 +73,7 @@ gain no access that way.
 
 `Android/scripts/device-test.mjs <app.apk> <sysmon-helper>` installs a debug
 build on a running emulator or device and drives it from Tier 1 to Tier 2 and
-back, reading the real UI. CI runs it on an API 34 x86_64 emulator with SELinux
-enforcing. It has not been run on a physical device, on `aarch64`, or through
-Shizuku.
+back, reading the real UI. It also suspends, resumes, renices and kills a
+process it started, and checks that a reused PID is left alone. CI runs it on an
+API 34 x86_64 emulator with SELinux enforcing; it has also passed on an
+`aarch64` one. It has not been run on a physical device or through Shizuku.

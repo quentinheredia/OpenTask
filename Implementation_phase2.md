@@ -29,8 +29,8 @@ table or the READMEs, these are right.
 
 ## Not verified
 
-- Android on a physical device, on `aarch64`, or through Shizuku's `rish`. The
-  emulator is x86_64, API 34.
+- Android on a physical device, or through Shizuku's `rish`. CI's emulator is
+  x86_64, API 34; an `aarch64` one was tried by hand.
 - Windows on ARM64, beyond compiling.
 - Linux on `aarch64` beyond the tests, and kernels older than the CI runner's.
 - The polkit password dialog.

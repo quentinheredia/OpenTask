@@ -54,6 +54,7 @@ jobs:
         x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
         x86_64-pc-windows-msvc aarch64-pc-windows-msvc
         aarch64-linux-android x86_64-linux-android
+        aarch64-apple-darwin x86_64-apple-darwin
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust
@@ -61,7 +62,7 @@ jobs:
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add $TARGETS
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: cargo check for all six targets
+      - name: cargo check for all eight targets
         run: |
           failed=
           for target in $TARGETS; do
@@ -116,6 +117,33 @@ jobs:
           if ($LASTEXITCODE -eq 0) { throw "sysmon-net is still running" }
           exit 0
       - run: cargo check --locked --workspace
+
+  macos:
+    name: macOS (native tests, ${{ matrix.arch }})
+    # The oldest macOS that GitHub offers is the oldest that sysmon supports.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo clippy --locked -p sysmon-core -p sysmon-tui --all-targets -- -D warnings
+      # As an ordinary user: other users' processes are withheld.
+      - run: cargo test --locked -p sysmon-core -p sysmon-tui
+      - run: cargo run --locked -p sysmon-tui -- --ticks 3
+      # Only the test program runs as root, so that root owns no build files.
+      - name: The probe's tests as root, who may read every process
+        run: |
+          program=$(cargo test --locked --no-run -p sysmon-core --test macos_probe --message-format=json \
+            | jq -r 'select(.executable != null) | .executable')
+          sudo "$program"
 
   linux-bundles:
     name: Linux bundles (.deb, .AppImage)

@@ -69,7 +69,13 @@ impl Drop for Running {
 fn state_becomes(probe: &mut MacosProbe, pid: u32, want: char) -> char {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        let state = find(&poll(probe).1, pid).state();
+        // For a moment while it exits, a process is neither readable nor a
+        // zombie yet, and is not listed.
+        let (_, deltas) = poll(probe);
+        let state = deltas
+            .iter()
+            .find(|d| d.key.pid == pid)
+            .map_or(' ', ProcessDelta::state);
         if state == want || Instant::now() > deadline {
             return state;
         }
@@ -214,6 +220,8 @@ fn bytes_written_to_disk_are_counted() {
     let mut file = File::create(&path).unwrap();
     file.write_all(&vec![7u8; WRITTEN]).unwrap();
     file.sync_all().unwrap();
+    // The probe times itself; a longer interval makes the difference small.
+    std::thread::sleep(Duration::from_millis(500));
     let rate = own(&mut probe).disk_write_bps;
     let seconds = started.elapsed().as_secs_f64();
     std::fs::remove_file(&path).unwrap();
@@ -274,15 +282,24 @@ fn launchd_has_a_name_a_path_and_a_user_for_everyone() {
 }
 
 /// The kernel returns the environment right after the arguments, and
-/// environments hold secrets.
+/// environments hold secrets. Checked on this process because the kernel
+/// leaves out the environment of the programs that come with macOS.
 #[test]
-fn the_command_line_has_every_argument_and_nothing_of_the_environment() {
+fn the_command_line_has_nothing_of_the_environment() {
     let mut probe = MacosProbe::new().unwrap();
-    let child = Running::start(
-        Command::new("/bin/sh")
-            .args(["-c", "sleep 30; true", "", "last argument"])
-            .env("SYSMON_TEST_SECRET", "do-not-show"),
-    );
+    let key = own(&mut probe).key;
+    let info = probe.fetch_static_process_info(key).unwrap();
+    let arguments: Vec<String> = std::env::args().collect();
+
+    assert!(std::env::vars().count() > 0);
+    assert_eq!(info.cmdline, arguments.join(" "));
+}
+
+#[test]
+fn the_command_line_has_every_argument_even_empty_ones() {
+    let mut probe = MacosProbe::new().unwrap();
+    let child =
+        Running::start(Command::new("/bin/sh").args(["-c", "sleep 30; true", "", "last argument"]));
     std::thread::sleep(Duration::from_millis(200)); // until it has called exec
     let key = find(&poll(&mut probe).1, child.pid()).key;
     let info = probe.fetch_static_process_info(key).unwrap();

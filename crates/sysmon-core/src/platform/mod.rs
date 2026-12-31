@@ -120,6 +120,10 @@ pub type NativeProbe = android::AndroidProbe;
 #[cfg(target_os = "macos")]
 pub mod macos;
 #[cfg(target_os = "macos")]
+mod macos_control;
+#[cfg(target_os = "macos")]
+mod macos_details;
+#[cfg(target_os = "macos")]
 pub type NativeProbe = macos::MacosProbe;
 
 #[cfg(not(any(

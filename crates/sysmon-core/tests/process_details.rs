@@ -1,6 +1,6 @@
 //! The inspector's cold-path query against the test process itself: its open
 //! sockets and its threads.
-#![cfg(any(target_os = "linux", target_os = "windows"))]
+#![cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 
 use std::collections::HashSet;
 use std::net::{TcpListener, TcpStream, UdpSocket};

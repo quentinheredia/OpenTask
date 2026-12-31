@@ -271,11 +271,12 @@ Template: append below, and never edit someone else's proposal except its
 - **`feat/macos-probe`:**
   - `NativeProbe` is `macos::MacosProbe` on macOS. It is the first real probe to
     send `?` (SCHEMA_PROPOSAL-5): for other users' processes, unless root.
-  - `has_per_pid_network` is always false there. `has_socket_table` and
-    `can_suspend_resume` are false until step 3 of
-    [macos_support_proposal.md](macos_support_proposal.md); until then details
-    and actions return an error.
+  - `has_per_pid_network` is always false there.
   - `group_or_container` is the outermost app bundle, such as `Safari.app`.
+
+- **`feat/macos-control`:**
+  - `fetch_process_details` and `execute_action` work on macOS. Another user's
+    process gives "permission denied", unless root.
 
 ---
 

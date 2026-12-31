@@ -20,7 +20,7 @@ pub struct ProcessKey {
 pub struct TelemetryCapabilities {
     pub can_read_all_processes: bool, // False on unrooted Android without ADB/Shizuku
     pub has_per_pid_network: bool,    // True with eBPF (Linux), ETW (Win), or NetworkStatsManager
-    pub has_socket_table: bool,       // True on Linux/Windows
+    pub has_socket_table: bool,       // True on Linux/Windows/macOS
     pub can_suspend_resume: bool,     // SIGSTOP/SIGCONT or NtSuspendProcess
     pub has_system_cpu: bool,         // False when sandboxed away from /proc/stat (Android 8+ apps)
     pub privilege_mode: PrivilegeMode,

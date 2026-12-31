@@ -145,7 +145,8 @@ impl CollectorHandle {
         }
     }
 
-    /// The time series of one live process, or `None` once it has exited.
+    /// The time series of one live process, or `None` once it has exited or
+    /// while its readings are withheld.
     pub fn process_history(&self, key: ProcessKey) -> Option<ProcessHistory> {
         lock(&self.shared.histories).processes.get(&key).cloned()
     }
@@ -393,6 +394,10 @@ impl Collector {
             histories.processes.remove(key);
         }
         for delta in &self.deltas {
+            if !delta.is_measured() {
+                histories.processes.remove(&delta.key);
+                continue;
+            }
             let process = histories
                 .processes
                 .entry(delta.key)

@@ -1,6 +1,6 @@
 import type { ProcessDetailsState } from '../hooks/useProcessDetails';
 import type { MergedProcessRow, ProcessActionCommand } from '../ipc/types';
-import { formatBytes, formatRate, stateLabel } from '../utils/format';
+import { formatBytes, formatRate, isMeasured, stateLabel, WITHHELD_NOTE } from '../utils/format';
 import { ProcessDetailsPanel } from './ProcessDetailsPanel';
 import { SparklineCanvas } from './SparklineCanvas';
 
@@ -24,6 +24,7 @@ export function InspectorDrawer({
   }
 
   const isFrozen = row.stateChar === 'T';
+  const measured = isMeasured(row.stateChar);
 
   return (
     <aside className="inspector-drawer" aria-label="Process Inspector Drawer">
@@ -75,7 +76,11 @@ export function InspectorDrawer({
       <div className="inspector-grid">
         <div className="inspector-kv">
           <span className="inspector-kv__label">CPU History</span>
-          <SparklineCanvas samples={row.cpuHistory} width={220} height={38} label="Process CPU sparkline" />
+          {measured ? (
+            <SparklineCanvas samples={row.cpuHistory} width={220} height={38} label="Process CPU sparkline" />
+          ) : (
+            <span className="muted">{WITHHELD_NOTE}</span>
+          )}
         </div>
         <div className="inspector-kv">
           <span className="inspector-kv__label">User / Group</span>
@@ -86,13 +91,17 @@ export function InspectorDrawer({
         <div className="inspector-kv">
           <span className="inspector-kv__label">Memory (RSS / Virtual)</span>
           <span className="num">
-            {formatBytes(row.rssBytes)} / {formatBytes(row.virtualBytes)}
+            {measured ? `${formatBytes(row.rssBytes)} / ${formatBytes(row.virtualBytes)}` : 'n/a'}
           </span>
         </div>
         <div className="inspector-kv">
           <span className="inspector-kv__label">Disk & Network</span>
           <span className="num">
-            Disk R {formatRate(row.diskReadBps)} · W {formatRate(row.diskWriteBps)} · Net{' '}
+            Disk{' '}
+            {measured
+              ? `R ${formatRate(row.diskReadBps)} · W ${formatRate(row.diskWriteBps)}`
+              : 'n/a'}{' '}
+            · Net{' '}
             {hasPerPidNet ? formatRate(row.netRxBps + row.netTxBps) : 'n/a'}
           </span>
         </div>

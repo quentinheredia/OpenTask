@@ -29,6 +29,10 @@ Changes in `v0.20-contract-v2`, both breaking on the wire:
 Changed by `fix/pid-reuse-guard`, breaking for the Rust API but not on the
 wire: actions take a `ProcessKey` (SCHEMA_PROPOSAL-4).
 
+Added by `feat/withheld-readings`, with no change to the wire format:
+`ProcessDelta::state_code` may be `?` (SCHEMA_PROPOSAL-5). Every front end must
+check `ProcessDelta::is_measured` before it shows a reading.
+
 Other changes since lock: additive only (below).
 
 ---
@@ -166,6 +170,26 @@ Template: append below, and never edit someone else's proposal except its
 - **Breaking:** yes for the Rust API and `dispatch_process_action`. The wire
   format of frames and the golden fixture do not change.
 - **Status:** ACCEPTED by the owner, 2026-12-30 (`fix/pid-reuse-guard`)
+
+### SCHEMA_PROPOSAL-5: a process whose readings the OS withholds
+- **From:** [macos_support_proposal.md](macos_support_proposal.md), 2026-12-30
+- **Change:**
+  - `ProcessDelta::state_code` may be `?`: the OS confirms that the process
+    exists and withholds its CPU, memory, disk and thread readings, which are
+    then 0. Network is separate: `has_per_pid_network` covers it.
+  - New: `ProcessDelta::WITHHELD`, `ProcessDelta::withheld(key)` and
+    `ProcessDelta::is_measured()`.
+  - Front ends show "n/a" for the missing readings and sort them last. The
+    collector records no history for such a process, so `process_history`
+    returns `None`.
+  - A probe refuses details of such a process with an error that
+    `is_permission_denied` recognises.
+- **Why:** on macOS an ordinary user cannot read other users' processes, about a
+  third of the list. Showing them as `0.0 %` would say they are idle. The
+  readings are refused together, so one marker is enough.
+- **Breaking:** no on the wire: `ProcessDelta` stays 69 bytes, and the Android
+  helper is not affected. No existing probe sends `?`; the mock does.
+- **Status:** ACCEPTED by the owner, 2026-12-30 (`feat/withheld-readings`)
 
 ---
 

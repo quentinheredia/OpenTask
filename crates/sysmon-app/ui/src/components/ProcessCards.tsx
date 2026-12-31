@@ -1,6 +1,6 @@
 import { useRef, useState, type PointerEvent, type UIEvent } from 'react';
 import type { MergedProcessRow, ProcessActionCommand } from '../ipc/types';
-import { cpuSeverityClass, formatBytes, stateLabel } from '../utils/format';
+import { cpuSeverityClass, formatBytes, isMeasured, stateLabel } from '../utils/format';
 
 interface ProcessCardsProps {
   rows: readonly MergedProcessRow[];
@@ -102,6 +102,7 @@ export function ProcessCards({ rows, onAction, onSelectCard }: ProcessCardsProps
           const sev = cpuSeverityClass(row.cpuUsagePercent);
           const cpuClass =
             sev === 'crit' ? 'cpu-crit' : sev === 'warn' ? 'cpu-warn' : '';
+          const measured = isMeasured(row.stateChar);
           const awaitingKill = confirmKillKey === row.keyString;
 
           return (
@@ -144,13 +145,13 @@ export function ProcessCards({ rows, onAction, onSelectCard }: ProcessCardsProps
                     ) : null}
                   </div>
                   <span className={`num ${cpuClass}`} style={{ fontSize: '13px', fontWeight: 700 }}>
-                    {row.cpuUsagePercent.toFixed(1)}%
+                    {measured ? `${row.cpuUsagePercent.toFixed(1)}%` : 'n/a'}
                   </span>
                 </div>
 
                 <div className="process-card__bottom">
                   <span className="num">
-                    PID {row.pid} · {formatBytes(row.rssBytes)}
+                    PID {row.pid} · {measured ? formatBytes(row.rssBytes) : 'n/a'}
                   </span>
                   {awaitingKill ? (
                     <span style={{ display: 'inline-flex', gap: '6px' }}>

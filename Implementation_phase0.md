@@ -293,6 +293,10 @@ parallel copy of it.
   ticks) and phase. Every 40 ticks one slot (rotating) spikes to 95 % for 6
   ticks. RSS, disk and network rates follow their own waves. There are 8 cores,
   16 GiB of RAM, and a temperature of `Some(…)` °C.
+- **Withheld readings.** Every tenth slot (9, 19, 29, …) is another user's
+  process as macOS shows it: state `'?'`, a name and network rates, and no
+  other readings. Its details and every action on it are refused with
+  "permission denied" (SCHEMA_PROPOSAL-5).
 - **Churn and PID reuse.** Every 20 ticks one slot (rotating) exits and is
   respawned at once with the **same PID** and a new `start_time_ticks`. The next
   frame carries the old key in `dead_keys` and the new one in

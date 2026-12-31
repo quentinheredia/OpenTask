@@ -59,11 +59,32 @@ pub struct ProcessDelta {
     pub net_rx_bps: u64,
     pub net_tx_bps: u64,
     pub thread_count: u32,
-    pub state_code: u8, // 'R' Running, 'S' Sleeping, 'Z' Zombie, 'T' Stopped/Suspended
+    pub state_code: u8, // 'R' Running, 'S' Sleeping, 'Z' Zombie, 'T' Stopped/Suspended, '?' Withheld
 }
 
 impl ProcessDelta {
-    /// `state_code` as a character: 'R', 'S', 'Z' or 'T'.
+    /// `state_code` of a process that the OS names but does not measure for us.
+    pub const WITHHELD: u8 = b'?';
+
+    /// A process whose CPU, memory, disk and thread readings the OS withholds,
+    /// such as another user's on macOS. They are 0 and mean nothing. Network
+    /// is not among them: `TelemetryCapabilities::has_per_pid_network` covers
+    /// it.
+    pub fn withheld(key: ProcessKey) -> Self {
+        Self {
+            key,
+            state_code: Self::WITHHELD,
+            ..Self::default()
+        }
+    }
+
+    /// False when the readings are withheld rather than 0.
+    #[inline]
+    pub fn is_measured(&self) -> bool {
+        self.state_code != Self::WITHHELD
+    }
+
+    /// `state_code` as a character: 'R', 'S', 'Z', 'T' or '?'.
     #[inline]
     pub fn state(&self) -> char {
         char::from(self.state_code)

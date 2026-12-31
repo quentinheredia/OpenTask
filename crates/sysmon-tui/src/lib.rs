@@ -72,6 +72,8 @@ pub struct TuiRow {
     pub pid: Pid,
     pub name: String,
     pub state_char: char,
+    /// False when the OS withholds the CPU, memory and disk readings.
+    pub measured: bool,
     pub cpu_usage_percent: f32,
     pub rss_bytes: u64,
     pub disk_bps: u64,
@@ -176,7 +178,8 @@ impl DashboardApp {
             key: delta.key,
             pid: delta.key.pid,
             name,
-            state_char: char::from(delta.state_code),
+            state_char: delta.state(),
+            measured: delta.is_measured(),
             cpu_usage_percent: delta.cpu_usage_percent,
             rss_bytes: delta.rss_bytes,
             disk_bps: delta.disk_read_bps.saturating_add(delta.disk_write_bps),
@@ -449,14 +452,22 @@ impl DashboardApp {
         let net_measured = self.capabilities.is_some_and(|c| c.has_per_pid_network);
         let table_rows = self.rows.iter().map(|row| {
             let mem_mib = row.rss_bytes as f64 / (1024.0 * 1024.0);
-            let cpu_text = format!("{:.1}%", row.cpu_usage_percent);
-            let mem_text = format!("{mem_mib:.0} MiB");
-            let disk_text = format_rate(row.disk_bps);
-            let net_text = if net_measured {
-                format_rate(row.net_bps)
-            } else {
-                "n/a".to_string()
+            let reading = |measured: bool, text: String| {
+                if measured {
+                    text
+                } else {
+                    "n/a".to_string()
+                }
             };
+            let cpu_text = reading(row.measured, format!("{:.1}%", row.cpu_usage_percent));
+            let cpu_color = if row.measured {
+                severity_color(row.cpu_usage_percent)
+            } else {
+                COLOR_MUTED
+            };
+            let mem_text = reading(row.measured, format!("{mem_mib:.0} MiB"));
+            let disk_text = reading(row.measured, format_rate(row.disk_bps));
+            let net_text = reading(net_measured, format_rate(row.net_bps));
 
             Row::new([
                 Cell::from(Line::from(format!("{:>7}", row.pid)).alignment(Alignment::Right)),
@@ -465,7 +476,7 @@ impl DashboardApp {
                 Cell::from(
                     Line::from(format!("{cpu_text:>6}"))
                         .alignment(Alignment::Right)
-                        .style(Style::default().fg(severity_color(row.cpu_usage_percent))),
+                        .style(Style::default().fg(cpu_color)),
                 ),
                 Cell::from(Line::from(format!("{mem_text:>10}")).alignment(Alignment::Right)),
                 Cell::from(Line::from(format!("{disk_text:>10}")).alignment(Alignment::Right)),
@@ -548,10 +559,13 @@ fn push_ring(history: &mut Vec<u64>, value: u64) {
 }
 
 fn compare_rows(a: &TuiRow, b: &TuiRow, col: SortColumn) -> Ordering {
+    let measured_first = b.measured.cmp(&a.measured);
     let primary = match col {
-        SortColumn::Cpu => b.cpu_usage_percent.total_cmp(&a.cpu_usage_percent),
-        SortColumn::Mem => b.rss_bytes.cmp(&a.rss_bytes),
-        SortColumn::Disk => b.disk_bps.cmp(&a.disk_bps),
+        SortColumn::Cpu => {
+            measured_first.then_with(|| b.cpu_usage_percent.total_cmp(&a.cpu_usage_percent))
+        }
+        SortColumn::Mem => measured_first.then_with(|| b.rss_bytes.cmp(&a.rss_bytes)),
+        SortColumn::Disk => measured_first.then_with(|| b.disk_bps.cmp(&a.disk_bps)),
         SortColumn::Net => b.net_bps.cmp(&a.net_bps),
         SortColumn::Pid => a.pid.cmp(&b.pid),
         SortColumn::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),

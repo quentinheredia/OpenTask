@@ -306,3 +306,44 @@ fn an_action_on_a_replaced_process_is_refused_and_says_so() {
     assert!(still_runs, "the child was killed in another's place");
     assert!(text.contains("another process"), "{text}");
 }
+
+#[test]
+fn withheld_readings_show_as_not_available_and_sort_last() {
+    let mut snapshot = make_mock_800_snapshot();
+    snapshot.processes.truncate(3);
+    // The lowest PID, so that only the missing readings can put it last.
+    snapshot.processes[0] = ProcessDelta {
+        net_rx_bps: 2048,
+        ..ProcessDelta::withheld(snapshot.processes[0].key)
+    };
+    snapshot.processes[1].cpu_usage_percent = 0.0;
+    snapshot.processes[1].rss_bytes = 0;
+    snapshot.processes[1].disk_read_bps = 0;
+    snapshot.processes[1].disk_write_bps = 0;
+
+    let mut app = DashboardApp::new();
+    app.ingest_snapshot(&snapshot);
+    let mut terminal = Terminal::new(TestBackend::new(120, 20)).expect("test terminal builds");
+    terminal
+        .draw(|frame| app.render(frame))
+        .expect("dashboard renders");
+    let lines = buffer_lines(terminal.backend());
+    let row = lines
+        .iter()
+        .find(|line| line.contains("mock-worker-000"))
+        .expect("the process is listed");
+    assert_eq!(row.matches("n/a").count(), 3, "CPU, memory and disk: {row}");
+    assert!(row.contains("2.0K/s"), "network is its own reading: {row}");
+    assert!(!row.contains('%'), "{row}");
+
+    for column in [SortColumn::Cpu, SortColumn::Mem, SortColumn::Disk] {
+        while app.sort_column() != column {
+            app.handle_key(key(KeyCode::Char('s')), None);
+        }
+        assert_eq!(app.rows()[2].pid, 1000, "sorted by {column:?}");
+    }
+    while app.sort_column() != SortColumn::Pid {
+        app.handle_key(key(KeyCode::Char('s')), None);
+    }
+    assert_eq!(app.rows()[0].pid, 1000, "a PID is always known");
+}

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sysmon_core::platform::is_process_replaced;
+use sysmon_core::platform::{is_permission_denied, is_process_replaced};
 use sysmon_core::{
     spawn_collector, CollectorConfig, CollectorHandle, ProcessAction, ProcessKey, SystemSnapshot,
     TcpState,
@@ -305,4 +305,67 @@ fn shutdown_returns_once_the_collector_has_stopped() {
     assert!(collector.blocking_capabilities().is_err());
     // A second one, from another handle, has nothing left to do.
     collector.clone().shutdown();
+}
+
+/// Slots 9, 19, 29, …: another user's processes, as macOS shows them.
+fn is_withheld_slot(delta: &sysmon_core::ProcessDelta) -> bool {
+    (delta.key.pid - 1000) / 4 % 10 == 9
+}
+
+#[test]
+fn a_withheld_process_is_listed_without_readings() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+
+    for delta in &frame.processes {
+        assert_eq!(delta.is_measured(), !is_withheld_slot(delta), "{delta:?}");
+        assert_eq!(delta.state() == '?', is_withheld_slot(delta), "{delta:?}");
+        if !delta.is_measured() {
+            assert_eq!(delta.cpu_usage_percent, 0.0);
+            assert_eq!(delta.rss_bytes + delta.virtual_bytes, 0);
+            assert_eq!(delta.disk_read_bps + delta.disk_write_bps, 0);
+            assert_eq!(delta.thread_count, 0);
+        }
+    }
+    let withheld = frame.processes[9].key;
+    assert!(frame.new_static_procs.iter().any(|s| s.key == withheld));
+}
+
+#[test]
+fn a_withheld_process_has_no_history() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let frame = next_frame(&mut rx);
+
+    assert!(collector.process_history(frame.processes[9].key).is_none());
+    assert!(collector.process_history(frame.processes[8].key).is_some());
+}
+
+#[test]
+fn the_os_refuses_details_of_and_actions_on_a_withheld_process() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    let key = next_frame(&mut rx).processes[9].key;
+
+    let action = collector.blocking_dispatch_action(key, ProcessAction::ForceKill);
+    assert!(is_permission_denied(&action.unwrap_err()));
+    let details = collector.blocking_fetch_process_details(key);
+    assert!(is_permission_denied(&details.unwrap_err()));
+}
+
+#[test]
+fn the_cpu_spike_always_lands_on_a_process_that_can_be_read() {
+    let collector = fast_collector();
+    let mut rx = collector.subscribe();
+    // 40 ticks per spike; the seventh would fall on slot 609.
+    for tick in 1..=250 {
+        let frame = next_frame(&mut rx);
+        if tick % 40 == 1 {
+            assert!(
+                frame.processes.iter().any(|d| d.cpu_usage_percent == 95.0),
+                "no spike at tick {tick}"
+            );
+        }
+    }
 }

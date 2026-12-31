@@ -90,6 +90,20 @@ fn process_delta_has_the_documented_wire_size() {
 }
 
 #[test]
+fn a_withheld_process_keeps_the_wire_size_and_says_so() {
+    let key = ProcessKey {
+        pid: 1,
+        start_time_ticks: 7,
+    };
+    let delta = ProcessDelta::withheld(key);
+    assert_eq!(delta.key, key);
+    assert_eq!(delta.state(), '?');
+    assert!(!delta.is_measured());
+    assert!(sample_snapshot().processes[0].is_measured());
+    assert_eq!(bincode::serialize(&delta).unwrap().len(), 69);
+}
+
+#[test]
 fn ring_buffer_wraps_after_120_samples() {
     let mut ring = MetricRingBuffer::<HISTORY_LEN>::default();
     for i in 0..(HISTORY_LEN + 5) {

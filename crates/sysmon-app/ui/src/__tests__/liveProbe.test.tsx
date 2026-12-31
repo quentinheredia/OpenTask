@@ -129,4 +129,15 @@ describe('running on a live probe', () => {
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  // macOS turned `database` into `Database`. Another name could become
+  // another word, which matches nothing.
+  it('takes the filter as typed, without autocorrection', async () => {
+    await renderApp(bridgeSending({}));
+
+    const filter = screen.getByRole('searchbox', { name: 'Filter processes' });
+    expect(filter.getAttribute('autocorrect')).toBe('off');
+    expect(filter.getAttribute('autocapitalize')).toBe('off');
+    expect(filter.getAttribute('spellcheck')).toBe('false');
+  });
 });

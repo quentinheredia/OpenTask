@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::f64::consts::TAU;
 
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, SocketInfo, SocketProtocol,
@@ -33,6 +33,9 @@ const SPIKE_TICKS: u64 = 6;
 const SPIKE_CPU_PERCENT: f32 = 95.0;
 /// A killed slot comes back, with a new key, this many ticks later.
 const RESPAWN_AFTER_KILL_TICKS: u64 = 10;
+/// Every tenth slot is another user's process, and the OS withholds its
+/// readings, as macOS does.
+const WITHHELD_EVERY: usize = 10;
 
 const ROLES: [&str; 12] = [
     "browser",
@@ -116,6 +119,8 @@ impl MockProbe {
     fn spiking_slot(&self) -> Option<usize> {
         (self.tick % SPIKE_EVERY_TICKS < SPIKE_TICKS)
             .then(|| (((self.tick / SPIKE_EVERY_TICKS) * 101 + 3) % SLOT_COUNT as u64) as usize)
+            // A spike nobody can see is no use.
+            .map(|slot| if is_withheld(slot) { slot - 1 } else { slot })
     }
 
     fn delta(&self, index: usize, slot: &Slot, spiking: Option<usize>) -> ProcessDelta {
@@ -144,18 +149,28 @@ impl MockProbe {
             }
         };
 
+        let key = ProcessKey {
+            pid: Self::pid(index),
+            start_time_ticks: slot.start_time_ticks,
+        };
+        let (net_rx_bps, net_tx_bps) = (io(7, 4.0, 25.0), io(7, 0.5, 35.0));
+        if is_withheld(index) {
+            return ProcessDelta {
+                net_rx_bps,
+                net_tx_bps,
+                ..ProcessDelta::withheld(key)
+            };
+        }
+
         ProcessDelta {
-            key: ProcessKey {
-                pid: Self::pid(index),
-                start_time_ticks: slot.start_time_ticks,
-            },
+            key,
             cpu_usage_percent: cpu,
             rss_bytes,
             virtual_bytes: rss_bytes * 4,
             disk_read_bps: io(5, 2.0, 30.0),
             disk_write_bps: io(5, 1.0, 45.0),
-            net_rx_bps: io(7, 4.0, 25.0),
-            net_tx_bps: io(7, 0.5, 35.0),
+            net_rx_bps,
+            net_tx_bps,
             thread_count: 1 + (index % 48) as u32,
             state_code: if slot.suspended {
                 b'T'
@@ -188,6 +203,19 @@ impl MockProbe {
         system.swap_used_bytes = ((256.0 * MIB) * (1.0 + (t / 80.0).sin())) as u64;
         system.temp_celsius = Some((45.0 + 10.0 * (t / 60.0).sin()) as f32);
     }
+}
+
+fn is_withheld(index: usize) -> bool {
+    index % WITHHELD_EVERY == WITHHELD_EVERY - 1
+}
+
+/// What the OS answers about a withheld process, however it is asked.
+fn check_access(index: usize) -> Result<()> {
+    if is_withheld(index) {
+        return Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            .context("mock process of another user");
+    }
+    Ok(())
 }
 
 fn respawn(slot: &mut Slot, tick: u64, index: usize) {
@@ -286,6 +314,7 @@ impl PlatformProbe for MockProbe {
         else {
             bail!("mock process {key:?} has exited");
         };
+        check_access(index)?;
         let delta = self.delta(index, &slot, self.spiking_slot());
         Ok(ProcessDetails {
             sockets: Some(mock_sockets(index)),
@@ -301,15 +330,16 @@ impl PlatformProbe for MockProbe {
 
     fn execute_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
         let mut slots = self.slots.borrow_mut();
-        let Some(slot) = Self::slot_index(key.pid)
-            .map(|index| &mut slots[index])
-            .filter(|slot| slot.alive)
+        let Some((index, slot)) = Self::slot_index(key.pid)
+            .map(|index| (index, &mut slots[index]))
+            .filter(|(_, slot)| slot.alive)
         else {
             bail!("mock has no running process with pid {}", key.pid);
         };
         if slot.start_time_ticks != key.start_time_ticks {
             return Err(ProcessReplaced { pid: key.pid }.into());
         }
+        check_access(index)?;
         match action {
             ProcessAction::Suspend => slot.suspended = true,
             ProcessAction::Resume => slot.suspended = false,

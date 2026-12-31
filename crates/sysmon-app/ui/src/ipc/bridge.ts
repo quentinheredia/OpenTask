@@ -153,19 +153,22 @@ export function createBrowserMockSnapshot(
     const wave = 12 + 10 * Math.sin((tick * 2 * Math.PI) / period + slot);
     const cpu = isFrozen ? 0 : isSpike ? 95.0 : Math.max(0.1, Number(wave.toFixed(1)));
 
+    // As in the Rust mock: another user's process, whose readings are withheld.
+    const isWithheld = slot % 10 === 9;
+    const state = isWithheld ? '?' : isFrozen ? 'T' : isSpike ? 'R' : 'S';
     processes.push({
       key: { pid, startTimeTicks },
       keyString,
-      cpu_usage_percent: cpu,
-      rss_bytes: (16 + (slot % 256)) * 1024 * 1024,
-      virtual_bytes: (128 + (slot % 512)) * 1024 * 1024,
-      disk_read_bps: isFrozen ? 0 : ((slot * 131 + tick * 17) % 50) * 1024,
-      disk_write_bps: isFrozen ? 0 : ((slot * 73 + tick * 11) % 30) * 1024,
+      cpu_usage_percent: isWithheld ? 0 : cpu,
+      rss_bytes: isWithheld ? 0 : (16 + (slot % 256)) * 1024 * 1024,
+      virtual_bytes: isWithheld ? 0 : (128 + (slot % 512)) * 1024 * 1024,
+      disk_read_bps: isFrozen || isWithheld ? 0 : ((slot * 131 + tick * 17) % 50) * 1024,
+      disk_write_bps: isFrozen || isWithheld ? 0 : ((slot * 73 + tick * 11) % 30) * 1024,
       net_rx_bps: 0,
       net_tx_bps: 0,
-      thread_count: 1 + (slot % 16),
-      state_code: isFrozen ? 84 : isSpike ? 82 : 83,
-      state: isFrozen ? 'T' : isSpike ? 'R' : 'S',
+      thread_count: isWithheld ? 0 : 1 + (slot % 16),
+      state_code: state.charCodeAt(0),
+      state,
     });
 
     if (tick === 0) {

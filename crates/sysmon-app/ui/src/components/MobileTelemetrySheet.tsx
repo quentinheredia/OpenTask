@@ -1,6 +1,6 @@
 import type { ProcessDetailsState } from '../hooks/useProcessDetails';
 import type { MergedProcessRow, ProcessActionCommand } from '../ipc/types';
-import { formatBytes, formatRate, stateLabel } from '../utils/format';
+import { formatBytes, formatRate, isMeasured, stateLabel, WITHHELD_NOTE } from '../utils/format';
 import { ProcessDetailsPanel } from './ProcessDetailsPanel';
 import { SparklineCanvas } from './SparklineCanvas';
 
@@ -24,6 +24,7 @@ export function MobileTelemetrySheet({
   }
 
   const isFrozen = row.stateChar === 'T';
+  const measured = isMeasured(row.stateChar);
 
   return (
     <div
@@ -46,24 +47,28 @@ export function MobileTelemetrySheet({
           </button>
         </div>
 
-        <SparklineCanvas
-          samples={row.cpuHistory}
-          width={320}
-          height={64}
-          label="Mobile process CPU sparkline"
-        />
+        {measured ? (
+          <SparklineCanvas
+            samples={row.cpuHistory}
+            width={320}
+            height={64}
+            label="Mobile process CPU sparkline"
+          />
+        ) : (
+          <p className="muted">{WITHHELD_NOTE}</p>
+        )}
 
         <div className="inspector-grid">
           <div className="inspector-kv">
             <span className="inspector-kv__label">RAM (RSS / Virtual)</span>
             <span className="num">
-              {formatBytes(row.rssBytes)} / {formatBytes(row.virtualBytes)}
+              {measured ? `${formatBytes(row.rssBytes)} / ${formatBytes(row.virtualBytes)}` : 'n/a'}
             </span>
           </div>
           <div className="inspector-kv">
             <span className="inspector-kv__label">Disk & Net I/O</span>
             <span className="num">
-              Disk {formatRate(row.diskReadBps + row.diskWriteBps)} · Net{' '}
+              Disk {measured ? formatRate(row.diskReadBps + row.diskWriteBps) : 'n/a'} · Net{' '}
               {hasPerPidNet ? formatRate(row.netRxBps + row.netTxBps) : 'n/a'}
             </span>
           </div>

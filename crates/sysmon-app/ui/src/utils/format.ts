@@ -61,6 +61,16 @@ export function formatCpuTime(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
+/** `state_code` of a process that the OS names but does not measure for us. */
+const WITHHELD_STATE = '?';
+
+export const WITHHELD_NOTE = 'The system does not share the readings of this process.';
+
+/** Whether a process's CPU, memory and disk readings exist, rather than being withheld. */
+export function isMeasured(stateChar: string): boolean {
+  return stateChar !== WITHHELD_STATE;
+}
+
 export function stateLabel(stateChar: string): string {
   switch (stateChar) {
     case 'R':

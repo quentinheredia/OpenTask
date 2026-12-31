@@ -1,4 +1,5 @@
 import { makeProcessKeyString } from '../ipc/decoder';
+import { isMeasured } from '../utils/format';
 import type {
   DecodedSystemSnapshot,
   HistoryPayload,
@@ -289,7 +290,7 @@ export class TelemetryStore {
       threadCount: delta.thread_count,
       stateCode: delta.state_code,
       stateChar: delta.state,
-      cpuHistory: [delta.cpu_usage_percent],
+      cpuHistory: isMeasured(delta.state) ? [delta.cpu_usage_percent] : [],
     };
   }
 
@@ -309,9 +310,13 @@ export class TelemetryStore {
     row.stateCode = delta.state_code;
     row.stateChar = delta.state;
 
-    row.cpuHistory.push(delta.cpu_usage_percent);
-    if (row.cpuHistory.length > PROCESS_SPARKLINE_LEN) {
-      row.cpuHistory.shift();
+    if (isMeasured(delta.state)) {
+      row.cpuHistory.push(delta.cpu_usage_percent);
+      if (row.cpuHistory.length > PROCESS_SPARKLINE_LEN) {
+        row.cpuHistory.shift();
+      }
+    } else {
+      row.cpuHistory = [];
     }
 
     if (staticInfo !== undefined && row.exePath !== staticInfo.exe_path) {
@@ -354,7 +359,7 @@ export class TelemetryStore {
         threadCount: sample.threadCount,
         stateCode: sample.stateCode,
         stateChar: sample.stateChar,
-        cpuHistory: [sample.cpuUsagePercent],
+        cpuHistory: isMeasured(sample.stateChar) ? [sample.cpuUsagePercent] : [],
       };
     }
     return out;

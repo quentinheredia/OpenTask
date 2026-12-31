@@ -1,6 +1,13 @@
 import { useMemo, useState, type UIEvent } from 'react';
 import type { MergedProcessRow, TelemetryCapabilities } from '../ipc/types';
-import { cpuSeverityClass, formatBytes, formatRate, stateLabel } from '../utils/format';
+import {
+  cpuSeverityClass,
+  formatBytes,
+  formatRate,
+  isMeasured,
+  stateLabel,
+  WITHHELD_NOTE,
+} from '../utils/format';
 
 export type SortField = 'pid' | 'name' | 'cpu' | 'ram' | 'disk' | 'net';
 export type SortDirection = 'asc' | 'desc';
@@ -17,7 +24,7 @@ interface ProcessTableProps {
 }
 
 type VirtualItem =
-  | { kind: 'group'; groupName: string; count: number; totalCpu: number; totalRam: number }
+  | { kind: 'group'; groupName: string; count: number; measuredCount: number; totalCpu: number; totalRam: number }
   | { kind: 'process'; row: MergedProcessRow };
 
 const ROW_HEIGHT_PX = 32;
@@ -41,6 +48,15 @@ function compareRows(a: MergedProcessRow, b: MergedProcessRow, field: SortField)
   }
 }
 
+const MEASURED_FIELDS: ReadonlySet<SortField> = new Set(['cpu', 'ram', 'disk']);
+
+/** Puts processes without the reading being sorted by last, whatever the direction. */
+function compareMissing(a: MergedProcessRow, b: MergedProcessRow, field: SortField): number {
+  return MEASURED_FIELDS.has(field)
+    ? Number(isMeasured(b.stateChar)) - Number(isMeasured(a.stateChar))
+    : 0;
+}
+
 export function ProcessTable({
   rows,
   capabilities,
@@ -59,11 +75,11 @@ export function ProcessTable({
     const copy = rows.slice();
     const factor = sortDirection === 'asc' ? 1 : -1;
     copy.sort((a, b) => {
-      const diff = compareRows(a, b, sortField);
-      if (diff !== 0) {
-        return diff * factor;
-      }
-      return a.pid - b.pid;
+      return (
+        compareMissing(a, b, sortField) ||
+        compareRows(a, b, sortField) * factor ||
+        a.pid - b.pid
+      );
     });
     return copy;
   }, [rows, sortField, sortDirection]);
@@ -89,14 +105,17 @@ export function ProcessTable({
     for (const [groupName, members] of groups.entries()) {
       let totalCpu = 0;
       let totalRam = 0;
+      let measuredCount = 0;
       for (let i = 0; i < members.length; i += 1) {
         totalCpu += members[i].cpuUsagePercent;
         totalRam += members[i].rssBytes;
+        measuredCount += Number(isMeasured(members[i].stateChar));
       }
       items.push({
         kind: 'group',
         groupName,
         count: members.length,
+        measuredCount,
         totalCpu,
         totalRam,
       });
@@ -213,7 +232,9 @@ export function ProcessTable({
                     {collapsed ? '▸' : '▾'} {item.groupName} ({item.count})
                   </span>
                   <span className="num muted">
-                    {item.totalCpu.toFixed(1)}% CPU · {formatBytes(item.totalRam)}
+                    {item.measuredCount > 0
+                      ? `${item.totalCpu.toFixed(1)}% CPU · ${formatBytes(item.totalRam)}`
+                      : 'n/a'}
                   </span>
                 </div>
               );
@@ -223,6 +244,7 @@ export function ProcessTable({
             const sev = cpuSeverityClass(row.cpuUsagePercent);
             const cpuClass =
               sev === 'crit' ? 'cpu-crit' : sev === 'warn' ? 'cpu-warn' : '';
+            const measured = isMeasured(row.stateChar);
             const isSelected = selectedKey === row.keyString;
 
             return (
@@ -240,17 +262,20 @@ export function ProcessTable({
                 </span>
                 <span className="cell-ellipsis muted">{row.groupOrContainer ?? '—'}</span>
                 <span className={`cell-right num ${cpuClass}`}>
-                  {row.cpuUsagePercent.toFixed(1)}%
+                  {measured ? `${row.cpuUsagePercent.toFixed(1)}%` : 'n/a'}
                 </span>
-                <span className="cell-right num">{formatBytes(row.rssBytes)}</span>
+                <span className="cell-right num">{measured ? formatBytes(row.rssBytes) : 'n/a'}</span>
                 <span className="cell-right num muted">
-                  {formatRate(row.diskReadBps + row.diskWriteBps)}
+                  {measured ? formatRate(row.diskReadBps + row.diskWriteBps) : 'n/a'}
                 </span>
                 <span className="cell-right num muted">
                   {hasPerPidNet ? formatRate(row.netRxBps + row.netTxBps) : 'n/a'}
                 </span>
                 <span className="cell-right">
-                  <span className={`state-pill state-pill--${row.stateChar}`}>
+                  <span
+                    className={`state-pill state-pill--${row.stateChar}`}
+                    title={measured ? undefined : WITHHELD_NOTE}
+                  >
                     {stateLabel(row.stateChar)}
                   </span>
                 </span>

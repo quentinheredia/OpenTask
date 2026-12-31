@@ -193,7 +193,7 @@ fn subscribe_telemetry_streams_bincode_snapshot_and_validates_actions() {
 mod live {
     use super::*;
     use sysmon_core::platform::{create_native_probe, PlatformProbe};
-    use sysmon_core::{spawn_collector, CollectorConfig, SystemMetrics};
+    use sysmon_core::{spawn_collector, CollectorConfig, ProcessDelta, SystemMetrics};
 
     #[test]
     fn frames_come_from_the_native_probe_and_hold_only_sane_numbers() {
@@ -225,6 +225,12 @@ mod live {
                     process.cpu_usage_percent.is_finite() && process.cpu_usage_percent >= 0.0,
                     "{process:?}"
                 );
+                // Only macOS withholds readings, and then all of them.
+                if cfg!(target_os = "macos") && !process.is_measured() {
+                    let bytes = |delta: &ProcessDelta| bincode::serialize(delta).unwrap();
+                    assert_eq!(bytes(process), bytes(&ProcessDelta::withheld(process.key)));
+                    continue;
+                }
                 assert!(b"RSTZ".contains(&process.state_code), "{process:?}");
                 if !frame.capabilities.has_per_pid_network {
                     assert_eq!((process.net_rx_bps, process.net_tx_bps), (0, 0));

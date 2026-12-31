@@ -35,6 +35,8 @@ table or the READMEs, these are right.
 - Linux on `aarch64` beyond the tests, and kernels older than the CI runner's.
 - The polkit password dialog.
 - Signed packages: there are no signing keys yet.
+- Opening a downloaded, unsigned `.dmg` on a Mac through *Open Anyway*.
+- macOS other than 15 (CI) and 26.5 (tried by hand, Apple Silicon only).
 
 ## Known gaps
 

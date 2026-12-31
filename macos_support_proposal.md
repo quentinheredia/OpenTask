@@ -1,9 +1,9 @@
 # Proposal: macOS support
 
 **Status: ACCEPTED by the owner, 2026-12-30**, with the four recommendations at
-the end. Steps 1 (`feat/withheld-readings`), 2 (`feat/macos-probe`) and 3
-(`feat/macos-control`) are built: the terminal dashboard shows and controls a
-Mac's own processes. The desktop app is not packaged yet.
+the end, and built in four steps: `feat/withheld-readings`, `feat/macos-probe`,
+`feat/macos-control` and `feat/macos-bundles`. How to use it is in
+[macOS/README.md](macOS/README.md).
 
 `sysmon` would run on a Mac and show that Mac's own processes, in the terminal
 dashboard and in a desktop app. Before step 2, `sysmon-core` refused to compile
@@ -133,7 +133,7 @@ Each is its own pull request and leaves `main` working.
    CI job. Includes measuring what root can read. Built.
 3. **Inspector and actions:** sockets, threads, signals, renice. Built.
 4. **Desktop app:** `.app`, `.dmg`, docs. Also turns off autocorrect in the
-   filter box, where macOS changed `database` to `Database`.
+   filter box, where macOS changed `database` to `Database`. Built.
 
 ---
 

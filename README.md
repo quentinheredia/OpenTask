@@ -1,13 +1,13 @@
 # OpenTask (`sysmon`)
 
-A fast, cross-platform process and resource monitor in Rust, aiming to replace `htop`, `btop` and Windows Task Manager with one codebase for Linux, Windows and Android (x86_64 and aarch64).
+A fast, cross-platform process and resource monitor in Rust, aiming to replace `htop`, `btop` and Windows Task Manager with one codebase for Linux, Windows, macOS and Android (x86_64 and aarch64).
 
-> **Status:** ready for v1. Everything below is built and merged for Linux, Windows and Android, and CI builds, installs and runs each package on every pull request. The packages are not signed yet, and some things have not been tried on real hardware: see [what is not verified](Implementation_phase2.md#not-verified). macOS 15 and newer is in progress: the terminal dashboard works, the desktop app is not packaged yet ([plan](macos_support_proposal.md)).
+> **Status:** ready for v1. Everything below is built and merged for Linux, Windows, macOS and Android, and CI builds, installs and runs each package on every pull request. The packages are not signed yet, and some things have not been tried on real hardware: see [what is not verified](Implementation_phase2.md#not-verified).
 
 ## What it does
 
 - **Low-overhead polling:** static process metadata is read once per PID and cached by `(pid, start_time)`, so the 250–500 ms refresh path avoids string allocations.
-- **Native probes per OS:** Win32/NT APIs on Windows (no WMI), buffered `/proc` on Linux, and a sandboxed or Shizuku/ADB-privileged tier on Android.
+- **Native probes per OS:** Win32/NT APIs on Windows (no WMI), buffered `/proc` on Linux, `sysctl` and `libproc` on macOS, and a sandboxed or Shizuku/ADB-privileged tier on Android.
 - **Process control:** freeze, thaw and kill processes through one interface (`SIGSTOP`/`SIGCONT` on Unix, `NtSuspendProcess`/`NtResumeProcess` on Windows).
 - **Network per process:** bytes in and out of every process, from eBPF on Linux and ETW on Windows, when it runs with the privileges for it.
 - **Inspector:** the open sockets and threads of a process, read only when asked for.
@@ -19,9 +19,9 @@ A fast, cross-platform process and resource monitor in Rust, aiming to replace `
 ```
 crates/
   sysmon-core/   cross-platform probes, PID cache, rate tracking, ring buffers, mock telemetry
-  sysmon-app/    Tauri v2 desktop (Windows, Linux) and Android app
+  sysmon-app/    Tauri v2 desktop (Windows, Linux, macOS) and Android app
   sysmon-tui/    terminal dashboard (ratatui + crossterm)
-Linux/ Windows/ Android/   per-OS packaging, scripts and notes
+Linux/ Windows/ macOS/ Android/   per-OS packaging, scripts and notes
 ```
 
 Design docs: [system architecture and scope](system_architecture_and_project_scope.md), [initialization blueprint](system_monitor_initialization_blueprint.md), [phase 0](Implementation_phase0.md), [phase 1](Implementation_phase1.md), [phase 2](Implementation_phase2.md).
@@ -56,9 +56,10 @@ From `crates/sysmon-app`, after the `npm ci` above:
 |---|---|---|
 | Linux, on Linux | `node ui/node_modules/@tauri-apps/cli/tauri.js build` | `.deb`, `.AppImage` |
 | Windows, on Windows | the same | `.msi`, `-setup.exe` |
+| macOS, on macOS | the same | `.app`, `.dmg` |
 | Android, with its SDK and NDK | `node ui/node_modules/@tauri-apps/cli/tauri.js android build --apk --aab --target aarch64 x86_64` | universal `.apk`, `.aab` |
 
-Every CI run attaches them too, as `linux-bundles`, `windows-bundles` and `android-debug`. Signing and the rest: [Linux](Linux/README.md), [Windows](Windows/README.md), [Android](Android/README.md).
+Every CI run attaches them too, as `linux-bundles`, `windows-bundles`, `macos-bundles-*` and `android-debug`. Signing and the rest: [Linux](Linux/README.md), [Windows](Windows/README.md), [macOS](macOS/README.md), [Android](Android/README.md).
 
 ## What it can see
 
@@ -69,7 +70,7 @@ sysmon starts with ordinary rights and says "n/a" or "Not measured" for what tho
 | Linux | every process; disk I/O and sockets of your own only | network per process, other users' program paths | [`sysmon-privileges grant`](Linux/README.md#see-more-without-running-the-app-as-root), not root |
 | Windows | every process | network per process, control of other users' processes | [*Run as administrator*](Windows/README.md#run-it-as-administrator) |
 | Android | system memory and sysmon itself | every process, system CPU | [the helper](Android/README.md#start-the-helper), over `adb` or Shizuku |
-| macOS (terminal only) | every process's name, path and user; readings and control of your own only | readings and control of every process that macOS does not protect | `sudo`, which runs all of `sysmon-tui` as root |
+| macOS 15 or newer | every process's name, path and user; readings and control of your own only | readings and control of every process that macOS does not protect | [`sudo`](macOS/README.md#see-more-in-the-terminal), terminal dashboard only |
 
 Read the linked section before granting: it says what you give away.
 

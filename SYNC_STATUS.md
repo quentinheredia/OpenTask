@@ -278,6 +278,9 @@ Template: append below, and never edit someone else's proposal except its
   - `fetch_process_details` and `execute_action` work on macOS. Another user's
     process gives "permission denied", unless root.
 
+- **`feat/macos-bundles`:** `tauri.macos.conf.json` makes `.app` and `.dmg`, for
+  macOS 15 and newer ([macOS/README.md](macOS/README.md)).
+
 ---
 
 ## Blockers

@@ -1,6 +1,6 @@
 //! An action the OS refuses is told apart from one that fails for another
 //! reason, so front ends can say what to do about it.
-#![cfg(any(target_os = "linux", target_os = "windows"))]
+#![cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 
 use sysmon_core::platform::{
     create_native_probe, is_permission_denied, is_process_replaced, PlatformProbe, ProcessAction,
@@ -8,12 +8,13 @@ use sysmon_core::platform::{
 use sysmon_core::{ProcessKey, SystemMetrics};
 
 /// A process nobody but the system may control: `System` on Windows, init on
-/// Linux.
+/// Linux, `launchd` on macOS.
 const PROTECTED_PID: u32 = if cfg!(windows) { 4 } else { 1 };
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn may_control_everything() -> bool {
-    rustix::process::geteuid().is_root()
+    // SAFETY: no arguments, cannot fail.
+    unsafe { libc::geteuid() == 0 }
 }
 
 /// `System` cannot be opened even by an administrator.

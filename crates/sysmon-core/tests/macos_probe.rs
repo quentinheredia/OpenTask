@@ -6,13 +6,14 @@
 
 use std::fs::File;
 use std::io::Write;
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::process::parent_id;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use sysmon_core::platform::macos::{app_bundle, MacosProbe};
-use sysmon_core::platform::PlatformProbe;
-use sysmon_core::{PrivilegeMode, ProcessDelta, ProcessKey, SystemMetrics};
+use sysmon_core::platform::{is_permission_denied, PlatformProbe};
+use sysmon_core::{PrivilegeMode, ProcessDelta, ProcessKey, SocketProtocol, SystemMetrics};
 
 const LAUNCHD: u32 = 1;
 const MIB: usize = 1024 * 1024;
@@ -317,6 +318,85 @@ fn static_info_of_a_reused_pid_is_refused() {
     };
 
     assert!(probe.fetch_static_process_info(earlier).is_err());
+}
+
+#[test]
+fn the_details_of_another_users_process_are_refused_unless_root_asks() {
+    let mut probe = MacosProbe::new().unwrap();
+    let key = find(&poll(&mut probe).1, LAUNCHD).key;
+
+    match probe.fetch_process_details(key) {
+        Ok(details) => {
+            assert!(is_root());
+            assert!(!details.threads.is_empty());
+            assert!(details.sockets.is_some());
+        }
+        Err(err) => {
+            assert!(!is_root(), "{err:#}");
+            assert!(is_permission_denied(&err), "{err:#}");
+        }
+    }
+}
+
+#[test]
+fn a_zombie_has_no_threads_or_sockets_which_is_not_an_error() {
+    let mut probe = MacosProbe::new().unwrap();
+    let child = Running::start(Command::new("sleep").arg("30"));
+    let key = find(&poll(&mut probe).1, child.pid()).key;
+    child.signal(libc::SIGKILL);
+    assert_eq!(state_becomes(&mut probe, child.pid(), 'Z'), 'Z');
+
+    let details = probe.fetch_process_details(key).unwrap();
+    assert!(details.threads.is_empty());
+    assert_eq!(details.sockets, Some(Vec::new()));
+}
+
+#[test]
+fn the_threads_of_a_stopped_process_are_stopped() {
+    let mut probe = MacosProbe::new().unwrap();
+    let child = Running::start(Command::new("sleep").arg("30"));
+    child.signal(libc::SIGSTOP);
+    assert_eq!(state_becomes(&mut probe, child.pid(), 'T'), 'T');
+
+    let key = find(&poll(&mut probe).1, child.pid()).key;
+    let threads = probe.fetch_process_details(key).unwrap().threads;
+    assert!(!threads.is_empty());
+    assert!(threads.iter().all(|t| t.state_code == b'T'), "{threads:?}");
+}
+
+#[test]
+fn a_socket_with_two_descriptors_is_listed_once() {
+    let mut probe = MacosProbe::new().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let _second = listener.try_clone().unwrap();
+    let local = listener.local_addr().unwrap().to_string();
+
+    let key = own(&mut probe).key;
+    let sockets = probe.fetch_process_details(key).unwrap().sockets.unwrap();
+    assert_eq!(sockets.iter().filter(|s| s.local_addr == local).count(), 1);
+}
+
+/// It accepts IPv4 too, so the kernel marks it as both.
+#[test]
+fn an_ipv6_listener_on_every_address_is_listed_as_ipv6() {
+    let mut probe = MacosProbe::new().unwrap();
+    let listener = TcpListener::bind("[::]:0").unwrap();
+    let local = listener.local_addr().unwrap().to_string();
+    let client = TcpStream::connect(("127.0.0.1", listener.local_addr().unwrap().port())).unwrap();
+    let (accepted, _) = listener.accept().unwrap();
+
+    let key = own(&mut probe).key;
+    let sockets = probe.fetch_process_details(key).unwrap().sockets.unwrap();
+    let find = |local: &str| sockets.iter().find(|s| s.local_addr == local);
+    assert_eq!(find(&local).unwrap().protocol, SocketProtocol::Tcp6);
+    let accepted = find(&accepted.local_addr().unwrap().to_string()).unwrap();
+    assert_eq!(accepted.protocol, SocketProtocol::Tcp6);
+    assert!(accepted
+        .remote_addr
+        .as_deref()
+        .unwrap()
+        .contains("127.0.0.1"));
+    drop(client);
 }
 
 #[test]

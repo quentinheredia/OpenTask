@@ -142,7 +142,7 @@ jobs:
       - name: The probe's tests as root, who may read every process
         run: |
           program=$(cargo test --locked --no-run -p sysmon-core --test macos_probe --message-format=json \
-            | jq -r 'select(.executable != null) | .executable')
+            | jq -r 'select(.target.name? == "macos_probe") | .executable')
           sudo "$program"
 
   linux-bundles:

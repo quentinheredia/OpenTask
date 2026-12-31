@@ -138,12 +138,15 @@ jobs:
       # As an ordinary user: other users' processes are withheld.
       - run: cargo test --locked -p sysmon-core -p sysmon-tui
       - run: cargo run --locked -p sysmon-tui -- --ticks 3
-      # Only the test program runs as root, so that root owns no build files.
-      - name: The probe's tests as root, who may read every process
+      # Only the test programs run as root, so that root owns no build files.
+      - name: The probe's tests as root, who may read and control every process
         run: |
-          program=$(cargo test --locked --no-run -p sysmon-core --test macos_probe --message-format=json \
-            | jq -r 'select(.target.name? == "macos_probe") | .executable')
-          sudo "$program"
+          tests='["macos_probe", "unix_control", "process_details", "action_permissions"]'
+          cargo test --locked --no-run -p sysmon-core --message-format=json > build.json
+          jq -r --argjson tests "$tests" \
+            'select(.target.name? | IN($tests[])) | .executable' build.json > programs.txt
+          [ "$(wc -l < programs.txt)" -eq 4 ]
+          while read -r program; do sudo "$program" < /dev/null; done < programs.txt
 
   linux-bundles:
     name: Linux bundles (.deb, .AppImage)

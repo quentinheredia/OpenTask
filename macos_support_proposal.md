@@ -1,9 +1,9 @@
 # Proposal: macOS support
 
 **Status: ACCEPTED by the owner, 2026-12-30**, with the four recommendations at
-the end. Steps 1 (`feat/withheld-readings`) and 2 (`feat/macos-probe`) are
-built: the terminal dashboard shows a Mac's own processes. The inspector,
-process actions and the desktop app are not.
+the end. Steps 1 (`feat/withheld-readings`), 2 (`feat/macos-probe`) and 3
+(`feat/macos-control`) are built: the terminal dashboard shows and controls a
+Mac's own processes. The desktop app is not packaged yet.
 
 `sysmon` would run on a Mac and show that Mac's own processes, in the terminal
 dashboard and in a desktop app. Before step 2, `sysmon-core` refused to compile
@@ -131,7 +131,7 @@ Each is its own pull request and leaves `main` working.
    Built.
 2. **Probe:** processes and system metrics, the terminal dashboard, and a macOS
    CI job. Includes measuring what root can read. Built.
-3. **Inspector and actions:** sockets, threads, signals, renice.
+3. **Inspector and actions:** sockets, threads, signals, renice. Built.
 4. **Desktop app:** `.app`, `.dmg`, docs. Also turns off autocorrect in the
    filter box, where macOS changed `database` to `Database`.
 
@@ -169,7 +169,8 @@ runner's.
   header calls these interfaces private and subject to change. Every
   per-process number and the safe signals come from it, and there is no public
   replacement. The structure-size test would catch a change at build time, not
-  on a user's Mac after an update.
+  on a user's Mac after an update. The list of thread numbers goes further: its
+  request number (28) is not in the SDK's header at all.
 - **Unsigned downloads are blocked.** macOS stops a downloaded app that is not
   signed and notarized, and the user must allow it in System Settings. Signing
   needs the owner's paid Apple Developer account.

@@ -21,8 +21,9 @@ use std::time::Instant;
 use anyhow::{bail, Context, Result};
 use rustc_hash::FxHashMap;
 
+use super::macos_details::read_process_details;
 use super::procfs::cmdline_to_string;
-use super::{PlatformProbe, ProcessAction, ProcessReplaced};
+use super::{macos_control, PlatformProbe, ProcessAction, ProcessReplaced};
 use crate::model::{
     Pid, PrivilegeMode, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
@@ -36,9 +37,9 @@ const CPU_STATES: usize = libc::CPU_STATE_MAX as usize;
 // `libc` lacks these, or marks them as deprecated in favour of another crate.
 extern "C" {
     fn mach_host_self() -> libc::mach_port_t;
-    fn mach_port_deallocate(task: libc::mach_port_t, name: libc::mach_port_t) -> c_int;
+    pub(super) fn mach_port_deallocate(task: libc::mach_port_t, name: libc::mach_port_t) -> c_int;
     fn mach_timebase_info(info: *mut Timebase) -> c_int;
-    static mach_task_self_: libc::mach_port_t;
+    pub(super) static mach_task_self_: libc::mach_port_t;
 }
 
 /// `struct mach_timebase_info`: how many nanoseconds a unit of CPU time is.
@@ -67,12 +68,12 @@ impl Timebase {
 /// A test compares their places with the SDK's.
 #[repr(C)]
 #[derive(Clone, Copy)]
-struct KinfoProc {
+pub(super) struct KinfoProc {
     p_starttime: libc::timeval,
     _pointers_and_flags: [u8; 20],
-    p_stat: u8,
+    pub(super) p_stat: u8,
     _padding: [u8; 3],
-    p_pid: i32,
+    pub(super) p_pid: i32,
     _scheduling: [u8; 199],
     p_comm: [u8; NAME_BYTES + 1],
     _credentials: [u8; 160],
@@ -85,8 +86,8 @@ struct KinfoProc {
 /// The kernel cuts process names to this length (`MAXCOMLEN`).
 const NAME_BYTES: usize = 16;
 const _: () = assert!(size_of::<KinfoProc>() == 648);
-const STATE_STOPPED: u8 = 4; // SSTOP
-const STATE_ZOMBIE: u8 = 5; // SZOMB
+pub(super) const STATE_STOPPED: u8 = 4; // SSTOP
+pub(super) const STATE_ZOMBIE: u8 = 5; // SZOMB
 
 impl KinfoProc {
     fn key(&self) -> ProcessKey {
@@ -141,8 +142,9 @@ impl MacosProbe {
             capabilities: TelemetryCapabilities {
                 can_read_all_processes: root,
                 has_per_pid_network: false,
-                has_socket_table: false, // not built yet
-                can_suspend_resume: false,
+                // Our own processes always; others' with root.
+                has_socket_table: true,
+                can_suspend_resume: true,
                 has_system_cpu: true,
                 privilege_mode: if root {
                     PrivilegeMode::ElevatedAdminOrRoot
@@ -323,13 +325,11 @@ impl PlatformProbe for MacosProbe {
     }
 
     fn fetch_process_details(&mut self, key: ProcessKey) -> Result<ProcessDetails> {
-        find_process(key)?;
-        bail!("sockets and threads are not available on macOS yet")
+        read_process_details(key)
     }
 
-    fn execute_action(&self, key: ProcessKey, _action: ProcessAction) -> Result<()> {
-        find_process(key)?;
-        bail!("controlling processes is not available on macOS yet")
+    fn execute_action(&self, key: ProcessKey, action: ProcessAction) -> Result<()> {
+        macos_control::execute_action(key, action)
     }
 }
 
@@ -430,7 +430,7 @@ fn read_disk(pid: c_int) -> Option<DiskBytes> {
 // -------------------------------------------------------------- static info
 
 /// The process that `key` names, unless it has exited.
-fn find_process(key: ProcessKey) -> Result<KinfoProc> {
+pub(super) fn find_process(key: ProcessKey) -> Result<KinfoProc> {
     // SAFETY: all zeros is a valid `KinfoProc`.
     let mut found: [KinfoProc; 1] = [unsafe { zeroed() }];
     let bytes = sysctl(
@@ -592,19 +592,50 @@ fn sysctl_by_name<T: Copy>(name: &CStr, out: &mut T) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::mem::offset_of;
     use std::process::Command;
 
+    /// The numbers that a C program prints, built with the SDK's headers.
+    pub(in crate::platform) fn sdk_says(name: &str, program: &str) -> Vec<usize> {
+        let dir = std::env::temp_dir().join(format!("sysmon-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (source, binary) = (dir.join("layout.c"), dir.join("layout"));
+        std::fs::write(&source, program).unwrap();
+        let arch = if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x86_64"
+        };
+        let compiled = Command::new("cc")
+            .args(["-arch", arch, "-o"])
+            .args([&binary, &source])
+            .status();
+        assert!(compiled.unwrap().success());
+        let output = Command::new(&binary).output().unwrap().stdout;
+        std::fs::remove_dir_all(&dir).unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .split(' ')
+            .map(|number| number.parse().unwrap())
+            .collect()
+    }
+
     /// `KinfoProc` is written by hand; the SDK's compiler knows the truth.
     #[test]
     fn the_process_structure_matches_the_sdk() {
-        let dir = std::env::temp_dir().join(format!("sysmon-layout-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (source, program) = (dir.join("layout.c"), dir.join("layout"));
-        std::fs::write(
-            &source,
+        let ours = [
+            size_of::<KinfoProc>(),
+            offset_of!(KinfoProc, p_starttime),
+            offset_of!(KinfoProc, p_stat),
+            offset_of!(KinfoProc, p_pid),
+            offset_of!(KinfoProc, p_comm),
+            offset_of!(KinfoProc, cr_uid),
+            offset_of!(KinfoProc, e_ppid),
+        ];
+        let sdk = sdk_says(
+            "process",
             r#"
             #include <stddef.h>
             #include <stdio.h>
@@ -615,33 +646,8 @@ mod tests {
                        AT(kp_proc.p_starttime), AT(kp_proc.p_stat), AT(kp_proc.p_pid),
                        AT(kp_proc.p_comm), AT(kp_eproc.e_ucred.cr_uid), AT(kp_eproc.e_ppid));
             }"#,
-        )
-        .unwrap();
-        let arch = if cfg!(target_arch = "aarch64") {
-            "arm64"
-        } else {
-            "x86_64"
-        };
-        let compiled = Command::new("cc")
-            .args(["-arch", arch, "-o"])
-            .args([&program, &source])
-            .status();
-        assert!(compiled.unwrap().success());
-        let output = Command::new(&program).output().unwrap().stdout;
-        std::fs::remove_dir_all(&dir).unwrap();
-
-        let ours = [
-            size_of::<KinfoProc>(),
-            offset_of!(KinfoProc, p_starttime),
-            offset_of!(KinfoProc, p_stat),
-            offset_of!(KinfoProc, p_pid),
-            offset_of!(KinfoProc, p_comm),
-            offset_of!(KinfoProc, cr_uid),
-            offset_of!(KinfoProc, e_ppid),
-        ]
-        .map(|n| n.to_string())
-        .join(" ");
-        assert_eq!(String::from_utf8(output).unwrap(), ours);
+        );
+        assert_eq!(sdk, ours);
     }
 
     #[test]

@@ -281,6 +281,9 @@ export function App({ bridge = tauriBridge }: AppProps) {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             aria-label="Filter processes"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
           />
           {!isMobile ? (
             <button

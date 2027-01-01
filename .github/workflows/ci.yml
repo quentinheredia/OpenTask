@@ -138,6 +138,7 @@ jobs:
       # As an ordinary user: other users' processes are withheld.
       - run: cargo test --locked -p sysmon-core -p sysmon-tui
       - run: cargo run --locked -p sysmon-tui -- --ticks 3
+      - run: cargo test --locked -p sysmon-app
       # Only the test programs run as root, so that root owns no build files.
       - name: The probe's tests as root, who may read and control every process
         run: |
@@ -211,6 +212,45 @@ jobs:
             target/release/bundle/msi/*.msi
             target/release/bundle/nsis/*-setup.exe
           if-no-files-found: error
+
+  macos-bundles:
+    name: macOS bundles (.app, .dmg, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: crates/sysmon-app/ui/package-lock.json
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: npm ci
+        working-directory: crates/sysmon-app/ui
+      - name: Build the bundles
+        working-directory: crates/sysmon-app
+        run: node ui/node_modules/@tauri-apps/cli/tauri.js build --ci -- --locked
+      - name: Install, run and quit it
+        run: macOS/packaging/test.sh target/release/bundle/dmg/*.dmg macos-${{ matrix.arch }}.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-bundles-${{ matrix.arch }}
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: macos-screenshot-${{ matrix.arch }}
+          path: macos-${{ matrix.arch }}.png
+          if-no-files-found: ignore
 
   android:
     name: Android (APK, both tiers on an emulator)

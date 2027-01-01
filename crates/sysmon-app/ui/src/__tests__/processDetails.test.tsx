@@ -50,6 +50,9 @@ function fakeBridge(getProcessDetails: TelemetryBridge['getProcessDetails']): Te
       return Promise.resolve(() => undefined);
     },
     dispatchProcessAction: () => Promise.resolve(),
+    getDeviceOverview: () => Promise.resolve(null),
+    getSurfaces: () => Promise.resolve(null),
+    setSurface: () => Promise.reject(new Error('not used')),
   };
 }
 

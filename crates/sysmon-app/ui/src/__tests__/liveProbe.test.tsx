@@ -27,6 +27,9 @@ function bridgeSending(
       return Promise.resolve(() => undefined);
     },
     dispatchProcessAction,
+    getDeviceOverview: () => Promise.resolve(null),
+    getSurfaces: () => Promise.resolve(null),
+    setSurface: () => Promise.reject(new Error('not used')),
   };
 }
 

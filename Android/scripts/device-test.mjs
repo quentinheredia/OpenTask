@@ -130,6 +130,48 @@ const stopVictim = () => adb('shell', `pkill -9 -x -f '${VICTIM}' || true`);
 
 const untouched = (now) => now?.state === 'S' && now.nice === 0;
 
+/** Shows one of the two views, as a person's tap would. */
+const openView = (name) =>
+  inPage(`[...document.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === ${JSON.stringify(name)}).click()`);
+
+/** Waits until the overview's card `name` shows every one of `texts`. */
+async function expectCard(name, ...texts) {
+  const shown = await until(
+    `the ${name} card to show ${texts.join(', ')}`,
+    async () => {
+      const text = await inPage(`document.querySelector('[role="group"][aria-label="${name}"]')?.innerText ?? ''`);
+      if (texts.every((wanted) => (wanted instanceof RegExp ? wanted.test(text) : text.includes(wanted)))) return text;
+      throw new Error(JSON.stringify(text));
+    },
+    20,
+  );
+  console.log(`ok: ${shown.replace(/\s+/g, ' ')}`);
+}
+
+const setSurface = (surface, on) =>
+  inPage(`window.__TAURI_INTERNALS__
+    .invoke('set_surface', ${JSON.stringify({ surface, on })})
+    .then((state) => JSON.stringify(state), (error) => 'refused: ' + error)`);
+
+/** What of sysmon is on the device outside its own window. */
+const outside = () => ({
+  service: /ServiceRecord\{[^}]*SurfaceService/.test(adb('shell', 'dumpsys', 'activity', 'services', APP)),
+  pill: adb('shell', 'dumpsys', 'window', 'windows').includes('sysmon overlay'),
+  notification: adb('shell', 'dumpsys', 'notification', '--noredact')
+    .split('NotificationRecord(')
+    .slice(1)
+    .find((record) => record.includes(`pkg=${APP}`)),
+});
+
+async function expectOutside(what, holds) {
+  await until(what, () => {
+    const now = outside();
+    if (holds(now)) return true;
+    throw new Error(JSON.stringify({ ...now, notification: now.notification?.slice(0, 600) }));
+  }, 20);
+  console.log(`ok: ${what}`);
+}
+
 const SANDBOXED = 'Android Sandboxed';
 const HELPER = 'Android Shizuku/ADB';
 
@@ -147,9 +189,46 @@ try {
   const pid = await until('the app to run', () => adb('shell', 'pidof', APP));
   adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
 
-  // Tier 1: sysmon's own process, named by ActivityManager.
+  // Tier 1 opens on what Android tells every app about the device.
+  adb('shell', 'dumpsys battery set level 42; dumpsys battery set temp 315; cmd thermalservice override-status 3');
   await expectTier(SANDBOXED, 1, 3);
+  await expectCard('RAM', /\d+%/, 'GiB');
+  await expectCard('Storage', /\d+%/, 'GiB');
+  await expectCard('Battery', '42%', '31.5 °C');
+  await expectCard('Thermal', 'Severe');
+  await expectCard('Network', /↓ [\d.]+ .?\/s/, /↑ [\d.]+ .?\/s/);
+  await expectCard('CPU', 'n/a');
+  screenshot('overview');
+
+  // The surfaces outside the app: nothing until asked for, nothing left after.
+  const quiet = (now) => !now.service && !now.pill && !now.notification;
+  await expectOutside('nothing runs outside the app by default', quiet);
+  if (!adb('shell', 'dumpsys', 'appwidget').includes(`${APP}/.DeviceWidget`)) throw new Error('no home screen widget');
+  console.log('ok: the home screen widget is offered');
+  adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS');
+  adb('shell', 'appops', 'set', APP, 'SYSTEM_ALERT_WINDOW', 'allow');
+  await setSurface('card', true);
+  await expectOutside('the lock screen card is public and has the readings', (now) =>
+    now.service && !now.pill && /vis=PUBLIC/.test(now.notification) && /Battery 42%/.test(now.notification));
+  await setSurface('overlay', true);
+  adb('shell', 'input', 'keyevent', 'HOME');
+  await expectOutside('the overlay is over other apps', (now) => now.pill);
+  await sleep(1500);
+  screenshot('overlay');
+  adb('shell', 'am', 'start', '-W', '-n', `${APP}/.MainActivity`);
+  await setSurface('card', false);
+  await expectOutside('the overlay outlives the card, whose readings are gone', (now) =>
+    now.service && now.pill && !/Battery 42%/.test(now.notification));
+  await setSurface('overlay', false);
+  await expectOutside('nothing is left once both are off', quiet);
+  adb('shell', 'appops', 'set', APP, 'SYSTEM_ALERT_WINDOW', 'deny');
+  adb('shell', 'dumpsys battery reset; cmd thermalservice reset');
+
+  // sysmon's own process, named by ActivityManager.
+  await openView('Processes');
   await expectText(APP);
+  await expectText('Enable Shizuku/ADB for live CPU%, full process list, and freeze/terminate.');
+  screenshot('tier-1-processes');
 
   const live = await inPage(
     `(() => {
@@ -200,5 +279,6 @@ try {
   screenshot('failure');
   process.exitCode = 1;
 } finally {
+  adb('shell', 'dumpsys battery reset; cmd thermalservice reset');
   stopVictim();
 }

@@ -62,3 +62,42 @@ fn the_content_security_policy_allows_binary_ipc() {
         "Windows: {connect}"
     );
 }
+
+/// Only Android has them, so a front end elsewhere shows nothing of the kind.
+#[cfg(not(target_os = "android"))]
+#[test]
+fn there_is_no_device_overview_or_surface_off_android() {
+    assert_eq!(answer_to("get_device_overview"), serde_json::Value::Null);
+    assert_eq!(answer_to("get_surfaces"), serde_json::Value::Null);
+}
+
+fn answer_to(command: &str) -> serde_json::Value {
+    let mut app = sysmon_app::configure_builder(tauri::test::mock_builder())
+        .build(tauri::test::mock_context(tauri::test::noop_assets()))
+        .expect("mock tauri app should build");
+    #[allow(deprecated)]
+    app.run_iteration(|_, _| {});
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("mock webview window should build");
+    let url = if cfg!(windows) {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    };
+    tauri::test::get_ipc_response(
+        &webview,
+        tauri::webview::InvokeRequest {
+            cmd: command.into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: url.parse().expect("valid local tauri url"),
+            body: tauri::ipc::InvokeBody::default(),
+            headers: Default::default(),
+            invoke_key: tauri::test::INVOKE_KEY.to_string(),
+        },
+    )
+    .expect("the command should succeed")
+    .deserialize()
+    .expect("JSON")
+}

@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^6.0.3",
     "@fontsource/jetbrains-mono": "^5.1.0",
     "@tauri-apps/api": "^2.2.0",
     "react": "^19.0.0",

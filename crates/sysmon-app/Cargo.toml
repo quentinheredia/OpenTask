@@ -19,7 +19,8 @@ tauri-build.workspace = true
 bincode.workspace = true
 serde.workspace = true
 sysmon-core.workspace = true
-tauri.workspace = true
+# The HUD window is transparent, which macOS offers only through a private API.
+tauri = { workspace = true, features = ["macos-private-api"] }
 tokio.workspace = true
 
 [dev-dependencies]

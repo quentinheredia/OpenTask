@@ -3,9 +3,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const TOAST_MS = 8000;
 const MAX_TOASTS = 3;
 
+export type ToastTone = 'error' | 'info';
+
 export interface Toast {
   id: number;
   message: string;
+  tone: ToastTone;
 }
 
 /** Short-lived messages, newest last. Each removes itself after a while. */
@@ -24,10 +27,10 @@ export function useToasts() {
   }, []);
 
   const show = useCallback(
-    (message: string) => {
+    (message: string, tone: ToastTone = 'error') => {
       const id = nextId.current;
       nextId.current += 1;
-      setToasts((shown) => [...shown.slice(1 - MAX_TOASTS), { id, message }]);
+      setToasts((shown) => [...shown.slice(1 - MAX_TOASTS), { id, message, tone }]);
       const timer = window.setTimeout(() => {
         timers.current.delete(timer);
         dismiss(id);

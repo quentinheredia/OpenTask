@@ -25,7 +25,7 @@ export function ProcessDetailsPanel({ state }: { state: ProcessDetailsState }) {
   );
 }
 
-function statusNote(state: Exclude<ProcessDetailsState, { status: 'ready' }>): string {
+export function statusNote(state: Exclude<ProcessDetailsState, { status: 'ready' }>): string {
   switch (state.status) {
     case 'loading':
       return 'Reading sockets and threads…';
@@ -36,7 +36,7 @@ function statusNote(state: Exclude<ProcessDetailsState, { status: 'ready' }>): s
   }
 }
 
-function Sockets({ sockets }: { sockets: ProcessDetails['sockets'] }) {
+export function Sockets({ sockets }: { sockets: ProcessDetails['sockets'] }) {
   if (sockets === null) {
     return (
       <DetailsList title="Open sockets">

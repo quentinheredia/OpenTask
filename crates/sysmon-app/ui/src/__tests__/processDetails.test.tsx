@@ -11,7 +11,7 @@ import { tauriBridge, type TelemetryBridge } from '../ipc/bridge';
 import { decodeSystemSnapshot } from '../ipc/decoder';
 import type { MergedProcessRow, ProcessDetails } from '../ipc/types';
 import { TelemetryStore } from '../store/telemetryStore';
-import { encodeTestSnapshot } from './testHelpers';
+import { encodeTestSnapshot, openProcesses } from './testHelpers';
 
 const DETAILS: ProcessDetails = {
   sockets: [
@@ -119,6 +119,7 @@ describe('process details', () => {
     const getProcessDetails = vi.fn(() => Promise.resolve(DETAILS));
     render(<App bridge={fakeBridge(getProcessDetails)} />);
     await act(() => vi.advanceTimersByTimeAsync(0));
+    openProcesses();
     expect(getProcessDetails).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('process-row'));
@@ -136,7 +137,8 @@ describe('process details', () => {
 
   it('shows why details could not be read', async () => {
     render(<App bridge={fakeBridge(() => Promise.reject('pid 1000 has exited'))} />);
-    await waitFor(() => expect(screen.getByTestId('process-row')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByTestId('system-cpu')).toHaveTextContent('%'));
+    openProcesses();
     fireEvent.click(screen.getByTestId('process-row'));
     await waitFor(() => expect(screen.getByText(/pid 1000 has exited/)).toBeInTheDocument());
   });

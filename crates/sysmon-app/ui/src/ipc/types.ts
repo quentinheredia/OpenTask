@@ -151,3 +151,32 @@ export interface MergedProcessRow {
   cpuHistory: number[];
 }
 
+/** What Android tells every app about the device. `null` is what it does not report. */
+export interface DeviceOverview {
+  ram_total_bytes: number;
+  ram_available_bytes: number;
+  low_memory: boolean;
+  storage_total_bytes: number;
+  storage_available_bytes: number;
+  battery_percent: number | null;
+  battery_charging: boolean | null;
+  battery_milliamps: number | null;
+  battery_celsius: number | null;
+  /** `PowerManager.THERMAL_STATUS_*`: 0 (none) to 6 (shutdown). */
+  thermal_status: number | null;
+  /** 1.0 is where severe throttling starts. */
+  thermal_headroom: number | null;
+  net_rx_bps: number | null;
+  net_tx_bps: number | null;
+  cpu_mhz: number[] | null;
+}
+
+/** Which surfaces outside the app are switched on. */
+export interface Surfaces {
+  /** The lock screen card. */
+  card: boolean;
+  /** The floating overlay. */
+  overlay: boolean;
+}
+
+export type Surface = keyof Surfaces;

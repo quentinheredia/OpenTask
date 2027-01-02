@@ -27,6 +27,9 @@ function bridgeSending(
       return Promise.resolve(() => undefined);
     },
     dispatchProcessAction,
+    getDeviceOverview: () => Promise.resolve(null),
+    getSurfaces: () => Promise.resolve(null),
+    setSurface: () => Promise.reject(new Error('not used')),
   };
 }
 
@@ -36,6 +39,11 @@ async function renderApp(bridge: TelemetryBridge) {
 }
 
 async function freezeFirstProcess() {
+  // Android opens on the device overview.
+  const processes = screen.queryByRole('tab', { name: 'Processes' });
+  if (processes) {
+    fireEvent.click(processes);
+  }
   fireEvent.click(screen.getByTestId('process-row'));
   fireEvent.click(screen.getByRole('button', { name: /Freeze/ }));
   await act(() => vi.advanceTimersByTimeAsync(0));

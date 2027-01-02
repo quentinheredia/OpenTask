@@ -7,6 +7,10 @@ export const PRIVILEGE_LABELS: Record<PrivilegeMode, string> = {
   AndroidShizukuOrAdb: 'Android Shizuku/ADB',
 };
 
+export function isAndroid(mode: PrivilegeMode | undefined): boolean {
+  return mode === 'AndroidSandboxed' || mode === 'AndroidShizukuOrAdb';
+}
+
 const REFUSAL_HINTS: Record<PrivilegeMode, string> = {
   StandardUser:
     'It belongs to another user or the system. Run sysmon as administrator or root to control it.',

@@ -5,6 +5,7 @@
 //! `SCHEMA_PROPOSAL` in `SYNC_STATUS.md`.
 
 pub mod collector;
+pub mod device;
 pub mod model;
 pub mod platform;
 pub mod rates;

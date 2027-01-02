@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- The lock screen card and the floating overlay, both off until switched on. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:allowBackup="false"
@@ -19,6 +24,30 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Apart from the app's own process, so that neither keeps the web page
+             and the Rust collector running. -->
+        <service
+            android:name=".SurfaceService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":surfaces">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Shows live device readings on the lock screen or over other apps, for as long as the person keeps them switched on" />
+        </service>
+        <receiver
+            android:name=".DeviceWidget"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:process=":surfaces">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/device_widget" />
+        </receiver>
 
         <provider
           android:name="androidx.core.content.FileProvider"

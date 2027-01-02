@@ -69,7 +69,7 @@ sysmon starts with ordinary rights and says "n/a" or "Not measured" for what tho
 |---|---|---|---|
 | Linux | every process; disk I/O and sockets of your own only | network per process, other users' program paths | [`sysmon-privileges grant`](Linux/README.md#see-more-without-running-the-app-as-root), not root |
 | Windows | every process | network per process, control of other users' processes | [*Run as administrator*](Windows/README.md#run-it-as-administrator) |
-| Android | system memory and sysmon itself | every process, system CPU | [the helper](Android/README.md#start-the-helper), over `adb` or Shizuku |
+| Android | RAM, storage, battery, thermal state, network rate, and sysmon itself | every process, system CPU | [the helper](Android/README.md#start-the-helper), over `adb` or Shizuku |
 | macOS 15 or newer | every process's name, path and user; readings and control of your own only | readings and control of every process that macOS does not protect | [`sudo`](macOS/README.md#see-more-in-the-terminal), terminal dashboard only |
 
 Read the linked section before granting: it says what you give away.

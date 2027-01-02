@@ -31,6 +31,8 @@ table or the READMEs, these are right.
 
 - Android on a physical device, or through Shizuku's `rish`. CI's emulator is
   x86_64, API 34; an `aarch64` one was tried by hand.
+- The Android overview, widget, lock screen card and overlay on anything but
+  an API 34 emulator. Lint checks the calls against Android 8.0 (API 26).
 - Windows on ARM64, beyond compiling.
 - Linux on `aarch64` beyond the tests, and kernels older than the CI runner's.
 - The polkit password dialog.

@@ -2,11 +2,14 @@ import { Channel, invoke } from '@tauri-apps/api/core';
 import { decodeStaticCatalog } from './decoder';
 import type {
   DecodedSystemSnapshot,
+  DeviceOverview,
   HistoryPayload,
   ProcessActionCommand,
   ProcessDelta,
   ProcessDetails,
   StaticProcessInfo,
+  Surface,
+  Surfaces,
   TelemetryCapabilities,
 } from './types';
 import { makeProcessKeyString } from './decoder';
@@ -27,6 +30,12 @@ export interface TelemetryBridge {
     startTimeTicks: bigint,
     action: ProcessActionCommand,
   ): Promise<void>;
+  /** `null` on anything but Android. */
+  getDeviceOverview(): Promise<DeviceOverview | null>;
+  /** `null` on anything but Android. */
+  getSurfaces(): Promise<Surfaces | null>;
+  /** Rejects with the reason when the person does not allow it. */
+  setSurface(surface: Surface, on: boolean): Promise<Surfaces>;
 }
 
 function hasTauriInternals(): boolean {
@@ -104,6 +113,18 @@ export const tauriBridge: TelemetryBridge = {
       startTimeTicks: startTimeTicks.toString(),
       action,
     });
+  },
+
+  async getDeviceOverview(): Promise<DeviceOverview | null> {
+    return invoke<DeviceOverview | null>('get_device_overview');
+  },
+
+  async getSurfaces(): Promise<Surfaces | null> {
+    return invoke<Surfaces | null>('get_surfaces');
+  },
+
+  async setSurface(surface: Surface, on: boolean): Promise<Surfaces> {
+    return invoke<Surfaces>('set_surface', { surface, on });
   },
 };
 

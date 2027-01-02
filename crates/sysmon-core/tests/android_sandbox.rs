@@ -71,7 +71,6 @@ fn without_proc_stat_there_is_no_per_core_cpu() {
     let mut system = SystemMetrics::default();
     reader.poll_system(&mut system).unwrap();
 
-    assert!(!reader.has_system_cpu());
     let capabilities = reader.capabilities();
     assert!(!capabilities.has_system_cpu);
     assert_eq!(capabilities.privilege_mode, PrivilegeMode::AndroidSandboxed);
@@ -79,7 +78,7 @@ fn without_proc_stat_there_is_no_per_core_cpu() {
 }
 
 #[test]
-fn proc_stat_is_used_when_readable() {
+fn proc_stat_is_left_alone_even_when_readable() {
     let root = fixture_root("withstat");
     fs::write(
         root.join("proc/stat"),
@@ -87,16 +86,10 @@ fn proc_stat_is_used_when_readable() {
     )
     .unwrap();
     let mut reader = SandboxReader::new(&root).unwrap();
-    fs::write(
-        root.join("proc/stat"),
-        "cpu  150 0 150 900 0 0 0 0\ncpu0 75 0 75 450 0 0 0 0\ncpu1 75 0 75 450 0 0 0 0\n",
-    )
-    .unwrap();
     let mut system = SystemMetrics::default();
     reader.poll_system(&mut system).unwrap();
 
-    assert!(reader.has_system_cpu());
-    assert!(reader.capabilities().has_system_cpu);
-    assert_eq!(system.cpu_total_percent, 50.0);
-    assert_eq!(system.cpu_per_core_percent, vec![50.0, 50.0]);
+    assert!(!reader.capabilities().has_system_cpu);
+    assert_eq!(system.cpu_total_percent, 0.0);
+    assert!(system.cpu_per_core_percent.is_empty());
 }

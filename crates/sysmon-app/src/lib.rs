@@ -1,5 +1,6 @@
 //! Tauri v2 desktop and Android application shell for `sysmon`.
 
+pub mod android;
 pub mod commands;
 
 pub use commands::{
@@ -35,13 +36,19 @@ pub fn configure_builder_with_config<R: tauri::Runtime>(
             commands::get_process_history,
             commands::get_process_details,
             commands::dispatch_process_action,
+            android::get_device_overview,
+            android::get_surfaces,
+            android::set_surface,
         ])
 }
 
 /// Desktop and Android entry point for the `sysmon` Tauri v2 shell.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    configure_builder(tauri::Builder::default())
+    let builder = configure_builder(tauri::Builder::default());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(android::init());
+    builder
         .build(tauri::generate_context!())
         .expect("error while building sysmon tauri application")
         .run(|app, event| {

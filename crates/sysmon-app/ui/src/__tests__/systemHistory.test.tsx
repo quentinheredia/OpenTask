@@ -22,6 +22,9 @@ function bridgeSending(bytes: Uint8Array): TelemetryBridge {
       return Promise.resolve(() => undefined);
     },
     dispatchProcessAction: () => Promise.resolve(),
+    getDeviceOverview: () => Promise.resolve(null),
+    getSurfaces: () => Promise.resolve(null),
+    setSurface: () => Promise.reject(new Error('not used')),
   };
 }
 

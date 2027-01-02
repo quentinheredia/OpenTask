@@ -10,7 +10,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use rustix::fs::CWD;
 
 use super::android_apps::{android_user_name, RunningAppProcess};
@@ -20,6 +20,7 @@ use super::proc_details::read_process_details;
 use super::procfs::{self, normalize_state, parse_pid_stat};
 use super::unix_io::read_file;
 use super::{PlatformProbe, ProcessAction};
+use crate::device::READINGS;
 use crate::model::{
     Pid, ProcessDelta, ProcessDetails, ProcessKey, StaticProcessInfo, SystemMetrics,
     TelemetryCapabilities,
@@ -190,24 +191,81 @@ impl PlatformProbe for AndroidProbe {
     }
 }
 
-/// `ActivityManager.getRunningAppProcesses()` through JNI. Fails when there is
-/// no Android app context, as in the helper, which is a plain binary.
-fn running_app_processes() -> Result<Vec<RunningAppProcess>> {
-    use jni::objects::{JObject, JObjectArray};
-    use jni::JavaVM;
-
+/// Runs `call` with the app's `Context`. Fails when there is none, as in the
+/// helper, which is a plain binary.
+fn with_app_context<T>(
+    call: impl FnOnce(&mut jni::JNIEnv, &jni::objects::JObject) -> Result<T>,
+) -> Result<T> {
     let context = std::panic::catch_unwind(ndk_context::android_context)
         .map_err(|_| anyhow!("no Android app context (ndk-context is not initialised)"))?;
     // SAFETY: ndk-context hands out the process's JavaVM and app Context;
     // both outlive this call, and the Context reference is not deleted here.
-    let vm = unsafe { JavaVM::from_raw(context.vm().cast()) }?;
+    let vm = unsafe { jni::JavaVM::from_raw(context.vm().cast()) }?;
     let mut env = vm.attach_current_thread()?;
-    let app = unsafe { JObject::from_raw(context.context().cast()) };
+    let app = unsafe { jni::objects::JObject::from_raw(context.context().cast()) };
+    let result = call(&mut env, &app);
+    // A pending Java exception would fail the next call on this thread.
+    if env.exception_check()? {
+        env.exception_describe()?;
+        env.exception_clear()?;
+    }
+    result
+}
+
+/// `DeviceReader.readAsArray()`, the same readings the home screen widget, the
+/// lock screen card and the overlay show.
+pub(crate) fn read_device_readings() -> Result<[f64; READINGS]> {
+    use jni::objects::{JClass, JDoubleArray};
+
+    with_app_context(|env, app| {
+        // A thread that Rust attached finds only the system's classes by name.
+        let loader = env
+            .call_method(app, "getClassLoader", "()Ljava/lang/ClassLoader;", &[])?
+            .l()?;
+        let name = env.new_string("dev.sysmon.app.DeviceReader")?;
+        let class = env
+            .call_method(
+                &loader,
+                "loadClass",
+                "(Ljava/lang/String;)Ljava/lang/Class;",
+                &[(&name).into()],
+            )?
+            .l()?;
+        let array = env
+            .call_static_method(
+                JClass::from(class),
+                "readAsArray",
+                "(Landroid/content/Context;)[D",
+                &[app.into()],
+            )?
+            .l()?;
+        let array = JDoubleArray::from(array);
+        let length = env.get_array_length(&array)?;
+        ensure!(
+            length as usize == READINGS,
+            "{length} device readings instead of {READINGS}"
+        );
+        let mut readings = [0.0; READINGS];
+        env.get_double_array_region(&array, 0, &mut readings)?;
+        Ok(readings)
+    })
+}
+
+/// `ActivityManager.getRunningAppProcesses()` through JNI.
+fn running_app_processes() -> Result<Vec<RunningAppProcess>> {
+    with_app_context(running_app_processes_in)
+}
+
+fn running_app_processes_in(
+    env: &mut jni::JNIEnv,
+    app: &jni::objects::JObject,
+) -> Result<Vec<RunningAppProcess>> {
+    use jni::objects::JObjectArray;
 
     let service = env.new_string("activity")?;
     let manager = env
         .call_method(
-            &app,
+            app,
             "getSystemService",
             "(Ljava/lang/String;)Ljava/lang/Object;",
             &[(&service).into()],
@@ -236,7 +294,7 @@ fn running_app_processes() -> Result<Vec<RunningAppProcess>> {
         let name = env
             .get_field(&info, "processName", "Ljava/lang/String;")?
             .l()?;
-        let process_name = java_string(&mut env, name)?;
+        let process_name = java_string(env, name)?;
         let packages = JObjectArray::from(
             env.get_field(&info, "pkgList", "[Ljava/lang/String;")?
                 .l()?,
@@ -245,7 +303,7 @@ fn running_app_processes() -> Result<Vec<RunningAppProcess>> {
         if !packages.is_null() {
             for element in 0..env.get_array_length(&packages)? {
                 let package = env.get_object_array_element(&packages, element)?;
-                pkg_list.push(java_string(&mut env, package)?);
+                pkg_list.push(java_string(env, package)?);
             }
         }
         env.delete_local_ref(info)?;

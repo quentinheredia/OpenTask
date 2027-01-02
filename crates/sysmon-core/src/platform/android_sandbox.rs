@@ -1,10 +1,11 @@
 //! Android Tier 1 (`PrivilegeMode::AndroidSandboxed`): what an untrusted app
 //! can still read.
 //!
-//! Since Android 8 an app cannot read `/proc/stat`, and `hidepid=2` hides
-//! other apps' `/proc/[pid]`. `/proc/meminfo`, `/proc/uptime` and the thermal
-//! zones stay readable. Compiled for Linux too: Android's `/proc` is Linux's,
-//! so the tests run against a fixture root on any Linux machine.
+//! Since Android 8 an app cannot read `/proc/stat`, so nothing here tries to,
+//! and `hidepid=2` hides other apps' `/proc/[pid]`. `/proc/meminfo`,
+//! `/proc/uptime` and the thermal zones stay readable. Compiled for Linux too:
+//! Android's `/proc` is Linux's, so the tests run against a fixture root on any
+//! Linux machine.
 
 use std::ffi::CString;
 use std::fs;
@@ -14,9 +15,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use rustix::fs::CWD;
 
-use super::procfs::{
-    fill_memory, parse_meminfo, parse_thermal_millidegrees, parse_uptime, CpuSampler,
-};
+use super::procfs::{fill_memory, parse_meminfo, parse_thermal_millidegrees, parse_uptime};
 use super::unix_io::read_file;
 use crate::model::{PrivilegeMode, SystemMetrics, TelemetryCapabilities};
 
@@ -29,50 +28,32 @@ const CPU_ZONE_TYPES: [&str; 4] = ["cpu", "soc", "tsens", "apc"];
 pub struct SandboxReader {
     meminfo: CString,
     uptime: CString,
-    stat: CString,
     thermal: Option<CString>,
     buf: Vec<u8>,
-    /// `Some` while `/proc/stat` is readable (not for apps on Android 8+).
-    cpu: Option<CpuSampler>,
 }
 
 impl SandboxReader {
     /// `root` is `/` on a device, or a fixture directory in tests.
     pub fn new(root: &Path) -> Result<Self> {
-        let mut reader = Self {
+        Ok(Self {
             meminfo: c_path(&root.join("proc/meminfo"))?,
             uptime: c_path(&root.join("proc/uptime"))?,
-            stat: c_path(&root.join("proc/stat"))?,
             thermal: cpu_thermal_zone(root)
                 .map(|temp| c_path(&temp))
                 .transpose()?,
             buf: vec![0; BUF_BYTES],
-            cpu: None,
-        };
-        reader.cpu = read_file(CWD, &reader.stat, &mut reader.buf)
-            .ok()
-            .and_then(|len| {
-                let mut sampler = CpuSampler::default();
-                sampler.baseline(&reader.buf[..len]).ok().map(|()| sampler)
-            });
-        Ok(reader)
+        })
     }
 
-    /// Whether system CPU % is measured. When it is not, `cpu_total_percent`
-    /// is 0 and `cpu_per_core_percent` empty: there is no reading, not idleness.
-    pub fn has_system_cpu(&self) -> bool {
-        self.cpu.is_some()
-    }
-
-    /// What Tier 1 can do: its own process only, and system CPU only on the
-    /// devices that still let apps read `/proc/stat`.
+    /// What Tier 1 can do: its own process only, and no system CPU, which is
+    /// not the same as an idle one.
     pub fn capabilities(&self) -> TelemetryCapabilities {
         TelemetryCapabilities {
             can_read_all_processes: false,
             has_per_pid_network: false,
             has_socket_table: false,
             can_suspend_resume: false,
-            has_system_cpu: self.has_system_cpu(),
+            has_system_cpu: false,
             privilege_mode: PrivilegeMode::AndroidSandboxed,
         }
     }
@@ -92,18 +73,8 @@ impl SandboxReader {
             parse_thermal_millidegrees(&self.buf[..len])
         });
 
-        let sampled = match &mut self.cpu {
-            Some(sampler) => read_file(CWD, &self.stat, &mut self.buf)
-                .ok()
-                .and_then(|len| sampler.sample(&self.buf[..len], system).ok())
-                .is_some(),
-            None => false,
-        };
-        if !sampled {
-            self.cpu = None;
-            system.cpu_total_percent = 0.0;
-            system.cpu_per_core_percent.clear();
-        }
+        system.cpu_total_percent = 0.0;
+        system.cpu_per_core_percent.clear();
         Ok(())
     }
 }

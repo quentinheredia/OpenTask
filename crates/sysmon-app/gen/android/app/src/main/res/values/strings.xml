@@ -1,4 +1,19 @@
 <resources>
     <string name="app_name">"sysmon"</string>
     <string name="main_activity_title">"sysmon"</string>
+    <string name="widget_description">RAM, storage, battery, thermal state and network</string>
+    <string name="widget_title">SYSMON</string>
+    <string name="widget_ram">RAM</string>
+    <string name="widget_storage">Storage</string>
+    <string name="widget_battery">Battery</string>
+    <string name="widget_thermal">Thermal</string>
+    <string name="widget_network">Network</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_refresh_sign" translatable="false">↻</string>
+    <string name="card_channel">Readings</string>
+    <string name="card_channel_description">The lock screen card, and the note that the floating overlay is on</string>
+    <string name="overlay_notice">The floating overlay is on</string>
+    <string name="turn_off">Turn off</string>
+    <string name="notifications_are_off">Notifications are off for sysmon. Allow them in the system settings, then try again.</string>
+    <string name="overlay_not_allowed">sysmon may not draw over other apps. Allow it in the system settings, then try again.</string>
 </resources>

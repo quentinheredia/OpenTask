@@ -2,6 +2,8 @@
 
 pub mod android;
 pub mod commands;
+pub mod export;
+pub mod hud;
 
 pub use commands::{
     dispatch_process_action, get_capabilities, get_history, get_process_details,
@@ -39,6 +41,11 @@ pub fn configure_builder_with_config<R: tauri::Runtime>(
             android::get_device_overview,
             android::get_surfaces,
             android::set_surface,
+            export::save_export,
+            hud::open_hud,
+            hud::close_hud,
+            hud::set_hud_pinned,
+            hud::show_main,
         ])
 }
 

@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import type { TelemetryBridge } from '../ipc/bridge';
-import { encodeTestSnapshot } from './testHelpers';
+import { encodeTestSnapshot, openProcesses } from './testHelpers';
 
 type FrameOptions = Partial<Parameters<typeof encodeTestSnapshot>[0]>;
 
@@ -39,11 +39,7 @@ async function renderApp(bridge: TelemetryBridge) {
 }
 
 async function freezeFirstProcess() {
-  // Android opens on the device overview.
-  const processes = screen.queryByRole('tab', { name: 'Processes' });
-  if (processes) {
-    fireEvent.click(processes);
-  }
+  openProcesses();
   fireEvent.click(screen.getByTestId('process-row'));
   fireEvent.click(screen.getByRole('button', { name: /Freeze/ }));
   await act(() => vi.advanceTimersByTimeAsync(0));
@@ -73,6 +69,7 @@ describe('running on a live probe', () => {
 
   it('shows a process with an empty name by its PID, and unmeasured network as n/a', async () => {
     await renderApp(bridgeSending({ name: '' }));
+    openProcesses();
     const row = screen.getByTestId('process-row');
     expect(row).toHaveTextContent('pid-1000');
     expect(row).toHaveTextContent('n/a');

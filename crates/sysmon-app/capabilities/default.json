@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Default permissions for the sysmon telemetry window",
-  "windows": ["main"],
-  "permissions": ["core:default"]
+  "description": "Default permissions for the sysmon telemetry windows",
+  "windows": ["main", "hud"],
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

@@ -1,3 +1,4 @@
+import { fireEvent, screen } from '@testing-library/react';
 export function encodeTestSnapshot(options: {
   processCount: number;
   slot0Cpu: number;
@@ -95,3 +96,10 @@ export function encodeTestSnapshot(options: {
   return new Uint8Array(chunks);
 }
 
+/** The app opens on an overview. Android has tabs for its pages, desktops a sidebar. */
+export function openProcesses(): void {
+  fireEvent.click(
+    screen.queryByRole('tab', { name: 'Processes' }) ??
+      screen.getByRole('button', { name: 'Processes' }),
+  );
+}

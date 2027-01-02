@@ -30,9 +30,27 @@ export interface CompactProcessSample {
   stateChar: string;
 }
 
+/** The system-wide readings of one frame, which the charts and exports are made of. */
+export interface FramePoint {
+  seq: number;
+  timestampMs: number;
+  /** `null` when the probe does not measure system CPU. */
+  cpuPercent: number | null;
+  corePercents: readonly number[];
+  memUsedBytes: number;
+  memPercent: number;
+  /** Sums over the processes whose readings are not withheld. */
+  diskReadBps: number;
+  diskWriteBps: number;
+  /** Sums over all processes, or `null` when nothing measures network per process. */
+  netRxBps: number | null;
+  netTxBps: number | null;
+}
+
 export interface RingFrame {
   frameSeq: number;
   timestampMs: number;
+  point: FramePoint;
   capabilities: TelemetryCapabilities;
   system: SystemMetrics;
   processes: CompactProcessSample[];
@@ -49,6 +67,15 @@ export interface TelemetryViewState {
   isScrubbing: boolean;
   scrubSeconds: number;
   inspectedFrameSeq: number | null;
+  /** How many frames the shown one is behind the newest. */
+  framesBehind: number;
+  /** Every frame held, oldest first. */
+  points: readonly FramePoint[];
+  /** The frame shown: the newest, or the one scrubbed to. */
+  current: FramePoint | null;
+  /** The measured time between frames. */
+  stepMs: number | null;
+  cachedPids: number;
 }
 
 const DEFAULT_STATIC_PLACEHOLDER = {
@@ -69,6 +96,7 @@ export class TelemetryStore {
   // Replaced, not mutated, on every sample: the sparklines redraw when the array changes.
   private cpuHistory: readonly number[] = [];
   private memHistory: readonly number[] = [];
+  private points: readonly FramePoint[] = [];
 
   private latestCapabilities: TelemetryCapabilities | null = null;
   private latestSystem: SystemMetrics | null = null;
@@ -185,9 +213,12 @@ export class TelemetryStore {
     }
     this.memHistory = withSample(this.memHistory, memPct);
 
+    const point = summarize(snapshot, this.frameCounter, timestampMs, memPct);
+    this.points = [...this.points.slice(1 - HISTORY_RING_CAPACITY), point];
     const frame: RingFrame = {
       frameSeq: this.frameCounter,
       timestampMs,
+      point,
       capabilities: snapshot.capabilities,
       system: snapshot.system,
       processes: compactSamples,
@@ -213,10 +244,39 @@ export class TelemetryStore {
       return;
     }
 
-    this.scrubSecondsValue = clamped;
-    const targetFrame = this.frameNearest(newestMs + clamped * 1000);
-    this.frozenFrame = targetFrame;
-    this.frozenRows = this.materializeFrameRows(targetFrame);
+    this.freeze(this.frameNearest(newestMs + clamped * 1000), clamped);
+  }
+
+  /** Holds the newest frame on screen while new ones keep arriving behind it. */
+  pause(): void {
+    this.scrubToFramesBehind(0);
+  }
+
+  /** Holds the frame this many frames before the newest, or the oldest one held. */
+  scrubToFramesBehind(framesBehind: number): void {
+    const newest = this.frameRing[this.frameRing.length - 1];
+    if (newest === undefined) {
+      return;
+    }
+    const index = this.frameRing.length - 1 - Math.max(0, framesBehind);
+    const target = this.frameRing[Math.max(0, index)];
+    const seconds = Math.round((newest.timestampMs - target.timestampMs) / 1000);
+    this.freeze(target, seconds > 0 ? -seconds : 0);
+  }
+
+  /** Moves the held frame by `delta` frames. Stays paused at either end. */
+  stepFrames(delta: number): void {
+    this.scrubToFramesBehind(this.framesBehind() - delta);
+  }
+
+  private freeze(frame: RingFrame, scrubSeconds: number): void {
+    this.scrubSecondsValue = scrubSeconds;
+    this.frozenFrame = frame;
+    this.frozenRows = this.materializeFrameRows(frame);
+  }
+
+  private framesBehind(): number {
+    return this.frozenFrame === null ? 0 : this.frameCounter - 1 - this.frozenFrame.frameSeq;
   }
 
   private frameNearest(timestampMs: number): RingFrame {
@@ -252,6 +312,11 @@ export class TelemetryStore {
         isScrubbing: true,
         scrubSeconds: this.scrubSecondsValue,
         inspectedFrameSeq: this.frozenFrame.frameSeq,
+        framesBehind: this.framesBehind(),
+        points: this.points,
+        current: this.frozenFrame.point,
+        stepMs: medianStepMs(this.points),
+        cachedPids: this.staticCache.size,
       };
     }
 
@@ -266,6 +331,11 @@ export class TelemetryStore {
       isScrubbing: false,
       scrubSeconds: 0,
       inspectedFrameSeq: this.frameCounter > 0 ? this.frameCounter - 1 : null,
+      framesBehind: 0,
+      points: this.points,
+      current: this.points[this.points.length - 1] ?? null,
+      stepMs: medianStepMs(this.points),
+      cachedPids: this.staticCache.size,
     };
   }
 
@@ -364,6 +434,52 @@ export class TelemetryStore {
     }
     return out;
   }
+}
+
+function summarize(
+  snapshot: DecodedSystemSnapshot,
+  seq: number,
+  timestampMs: number,
+  memPercent: number,
+): FramePoint {
+  const { capabilities, system, processes } = snapshot;
+  let diskReadBps = 0;
+  let diskWriteBps = 0;
+  let netRxBps = 0;
+  let netTxBps = 0;
+  for (let i = 0; i < processes.length; i += 1) {
+    diskReadBps += processes[i].disk_read_bps;
+    diskWriteBps += processes[i].disk_write_bps;
+    netRxBps += processes[i].net_rx_bps;
+    netTxBps += processes[i].net_tx_bps;
+  }
+  const hasNet = capabilities.has_per_pid_network;
+  return {
+    seq,
+    timestampMs,
+    cpuPercent: capabilities.has_system_cpu ? system.cpu_total_percent : null,
+    corePercents: system.cpu_per_core_percent,
+    memUsedBytes: system.mem_used_bytes,
+    memPercent,
+    diskReadBps,
+    diskWriteBps,
+    netRxBps: hasNet ? netRxBps : null,
+    netTxBps: hasNet ? netTxBps : null,
+  };
+}
+
+const STEP_SAMPLES = 9;
+const STEP_ROUNDING_MS = 50;
+
+/** Frames arrive with some jitter, so this is rounded to what the collector was set to. */
+function medianStepMs(points: readonly FramePoint[]): number | null {
+  const recent = points.slice(-STEP_SAMPLES);
+  const gaps = recent.slice(1).map((point, i) => point.timestampMs - recent[i].timestampMs);
+  if (gaps.length === 0) {
+    return null;
+  }
+  const median = gaps.sort((a, b) => a - b)[Math.floor(gaps.length / 2)];
+  return Math.max(STEP_ROUNDING_MS, Math.round(median / STEP_ROUNDING_MS) * STEP_ROUNDING_MS);
 }
 
 function withSample(ring: readonly number[], value: number): readonly number[] {

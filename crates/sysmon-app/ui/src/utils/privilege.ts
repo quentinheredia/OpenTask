@@ -57,3 +57,37 @@ function toActionError(error: unknown): ProcessActionError {
   }
   return { kind: 'Failed', message: error instanceof Error ? error.message : String(error) };
 }
+
+type DesktopOs = 'Windows' | 'macOS' | 'Linux';
+
+function desktopOs(): DesktopOs {
+  const { userAgent } = navigator;
+  if (userAgent.includes('Windows')) {
+    return 'Windows';
+  }
+  return userAgent.includes('Mac') ? 'macOS' : 'Linux';
+}
+
+const NETWORK_HINTS: Record<DesktopOs, string> = {
+  Windows: 'Run sysmon as administrator to measure network per process.',
+  macOS: 'sysmon cannot measure network per process on macOS yet.',
+  Linux: 'Network per process needs the eBPF rights from sysmon-privileges.',
+};
+
+/** Why there is no network reading, and what would change that. */
+export function networkAccessHint(): string {
+  return NETWORK_HINTS[desktopOs()];
+}
+
+const ELEVATION_HINTS: Record<DesktopOs, string> = {
+  Windows:
+    'Close sysmon and choose Run as administrator to measure network per process and control other users’ processes.',
+  macOS:
+    'Readings and control cover your own processes. For more, run the terminal dashboard, sysmon-tui, with sudo.',
+  Linux:
+    'With the .deb installed, run pkexec /usr/libexec/sysmon/sysmon-privileges grant, then restart sysmon. Read the Linux README first: it says what you give away.',
+};
+
+export function elevationHint(): string {
+  return ELEVATION_HINTS[desktopOs()];
+}

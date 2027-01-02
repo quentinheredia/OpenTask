@@ -1,4 +1,4 @@
-import { useMemo, useState, type UIEvent } from 'react';
+import { useMemo, useState, type ReactNode, type UIEvent } from 'react';
 import type { MergedProcessRow, TelemetryCapabilities } from '../ipc/types';
 import {
   cpuSeverityClass,
@@ -21,6 +21,8 @@ interface ProcessTableProps {
   sortDirection: SortDirection;
   onSortChange: (field: SortField) => void;
   onSelectRow: (row: MergedProcessRow) => void;
+  /** Fills a last column of controls for each process. */
+  renderActions?: (row: MergedProcessRow) => ReactNode;
 }
 
 type VirtualItem =
@@ -66,6 +68,7 @@ export function ProcessTable({
   sortDirection,
   onSortChange,
   onSelectRow,
+  renderActions,
 }: ProcessTableProps) {
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(DEFAULT_VIEWPORT_HEIGHT_PX);
@@ -164,7 +167,11 @@ export function ProcessTable({
   };
 
   return (
-    <div className="table-surface" role="table" aria-label="Process Telemetry Table">
+    <div
+      className={`table-surface ${renderActions ? 'table-surface--actions' : ''}`}
+      role="table"
+      aria-label="Process Telemetry Table"
+    >
       <div className="table-header" role="rowgroup">
         <button
           type="button"
@@ -210,6 +217,7 @@ export function ProcessTable({
           Net I/O{sortArrow('net')}
         </button>
         <span className="cell-right">State</span>
+        {renderActions ? <span className="cell-right">Actions</span> : null}
       </div>
 
       <div className="table-scroll" onScroll={handleScroll}>
@@ -252,7 +260,9 @@ export function ProcessTable({
                 key={row.keyString}
                 role="row"
                 data-testid="process-row"
-                className={`table-row ${isSelected ? 'table-row--selected' : ''}`}
+                className={`table-row ${isSelected ? 'table-row--selected' : ''} ${
+                  absoluteIndex === 0 ? 'table-row--first' : ''
+                }`}
                 style={{ top: `${top}px` }}
                 onClick={() => onSelectRow(row)}
               >
@@ -279,6 +289,7 @@ export function ProcessTable({
                     {stateLabel(row.stateChar)}
                   </span>
                 </span>
+                {renderActions?.(row)}
               </div>
             );
           })}

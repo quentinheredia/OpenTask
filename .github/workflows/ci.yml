@@ -279,6 +279,10 @@ jobs:
       - name: Build the debug APK and AAB
         working-directory: crates/sysmon-app
         run: node ui/node_modules/@tauri-apps/cli/tauri.js android build --ci --debug --apk --aab --target aarch64 x86_64
+      # Lint fails on a call that Android 8.0, the oldest supported, does not have.
+      - name: Kotlin tests and lint
+        working-directory: crates/sysmon-app/gen/android
+        run: ./gradlew :app:testUniversalDebugUnitTest :app:lintUniversalDebug -PabiList=arm64-v8a,x86_64 -ParchList=arm64,x86_64 -PtargetList=aarch64,x86_64
       - name: Start an emulator
         run: |
           sudo chmod 666 /dev/kvm

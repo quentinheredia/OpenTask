@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DeviceOverviewPage } from './components/DeviceOverviewPage';
 import { InspectorDrawer } from './components/InspectorDrawer';
 import { MobileTelemetrySheet } from './components/MobileTelemetrySheet';
 import { ProcessCards } from './components/ProcessCards';
@@ -18,9 +19,11 @@ import { decodeSystemSnapshot } from './ipc/decoder';
 import type { MergedProcessRow, ProcessActionCommand } from './ipc/types';
 import { TelemetryStore, type TelemetryViewState } from './store/telemetryStore';
 import { cpuSeverityClass, formatBytes, formatUptime } from './utils/format';
-import { describeActionFailure, PRIVILEGE_LABELS } from './utils/privilege';
+import { describeActionFailure, isAndroid, PRIVILEGE_LABELS } from './utils/privilege';
 
 const MOBILE_BREAKPOINT_PX = 768;
+
+type View = 'Overview' | 'Processes';
 
 interface AppProps {
   bridge?: TelemetryBridge;
@@ -39,6 +42,7 @@ export function App({ bridge = tauriBridge }: AppProps) {
   const [sortField, setSortField] = useState<SortField>('cpu');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [pickedView, setPickedView] = useState<View | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const toasts = useToasts();
   const [isMobile, setIsMobile] = useState<boolean>(() =>
@@ -185,6 +189,10 @@ export function App({ bridge = tauriBridge }: AppProps) {
   const memTotal = view.system?.mem_total_bytes ?? 0;
   const memPct = memTotal > 0 ? (memUsed / memTotal) * 100 : 0;
   const cpuSev = cpuSeverityClass(cpuPct);
+  const onAndroid = isAndroid(privilegeMode);
+  const sandboxed = privilegeMode === 'AndroidSandboxed';
+  // Without the helper there is one process to list, so the device comes first.
+  const shownView = onAndroid ? (pickedView ?? (sandboxed ? 'Overview' : 'Processes')) : 'Processes';
 
   return (
     <div className="app-shell">
@@ -214,132 +222,161 @@ export function App({ bridge = tauriBridge }: AppProps) {
         </div>
       </header>
 
-      <section className="metrics-grid" aria-label="System Overview">
-        <div className="metric-card">
-          <div className="metric-card__head">
-            <span>TOTAL CPU</span>
-            <span className="num">
-              {view.system && cpuMeasured
-                ? `${view.system.cpu_per_core_percent.length} cores`
-                : 'Not measured'}
-            </span>
-          </div>
-          <div
-            data-testid="system-cpu"
-            className={`metric-card__value num ${
-              cpuSev === 'crit'
-                ? 'metric-card__value--crit'
-                : cpuSev === 'warn'
-                  ? 'metric-card__value--warn'
-                  : ''
-            }`}
-          >
-            {cpuMeasured ? `${cpuPct.toFixed(1)}%` : 'n/a'}
-          </div>
-          <SparklineCanvas samples={view.cpuHistory} width={220} height={36} label="Global CPU sparkline" />
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-card__head">
-            <span>MEMORY</span>
-            <span className="num">{memPct.toFixed(1)}%</span>
-          </div>
-          <div className="metric-card__value num">
-            {formatBytes(memUsed)} / {formatBytes(memTotal)}
-          </div>
-          <SparklineCanvas
-            samples={view.memHistory}
-            width={220}
-            height={36}
-            strokeColor="#10B981"
-            label="Global memory sparkline"
-          />
-        </div>
-      </section>
-
-      <TimeTravelScrubber
-        isScrubbing={view.isScrubbing}
-        scrubSeconds={view.scrubSeconds}
-        ringLength={view.ringLength}
-        inspectedFrameSeq={view.inspectedFrameSeq}
-        onScrub={(secs) => {
-          store.scrubToSeconds(secs);
-          setView(store.getViewState());
-        }}
-        onReturnLive={() => {
-          store.returnToLive();
-          setView(store.getViewState());
-        }}
-      />
-
-      <div className="controls-bar">
-        <div className="controls-left">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Filter PID, name, or container..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            aria-label="Filter processes"
-            autoCorrect="off"
-            autoCapitalize="off"
-            spellCheck={false}
-          />
-          {!isMobile ? (
+      {onAndroid ? (
+        <nav className="view-tabs" role="tablist" aria-label="View">
+          {(['Overview', 'Processes'] as const).map((name) => (
             <button
+              key={name}
               type="button"
-              className={`btn ${groupByContainer ? 'btn--active' : ''}`}
-              onClick={() => setGroupByContainer((prev) => !prev)}
+              role="tab"
+              aria-selected={shownView === name}
+              className={`btn ${shownView === name ? 'btn--active' : ''}`}
+              onClick={() => setPickedView(name)}
             >
-              Group by Container/Service
+              {name}
             </button>
-          ) : null}
-        </div>
-        {streamError ? (
-          <span className="badge" style={{ color: 'var(--crit)', borderColor: 'var(--crit)' }}>
-            {streamError}
-          </span>
-        ) : null}
-      </div>
+          ))}
+        </nav>
+      ) : null}
 
-      <main className="main-workspace">
-        {isMobile ? (
-          <>
-            <ProcessCards
-              rows={filteredRows}
-              onAction={(row, action) => void handleAction(row, action)}
-              onSelectCard={(row) => setSelectedKey(row.keyString)}
-            />
-            <MobileTelemetrySheet
-              row={selectedRow}
-              hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
-              details={details}
-              onAction={(row, action) => void handleAction(row, action)}
-              onClose={() => setSelectedKey(null)}
-            />
-          </>
-        ) : (
-          <>
-            <ProcessTable
-              rows={filteredRows}
-              capabilities={view.capabilities}
-              selectedKey={selectedKey}
-              groupByContainer={groupByContainer}
-              sortField={sortField}
-              sortDirection={sortDirection}
-              onSortChange={handleSortChange}
-              onSelectRow={(row) => setSelectedKey(row.keyString)}
-            />
-            <InspectorDrawer
-              row={selectedRow}
-              hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
-              details={details}
-              onAction={(row, action) => void handleAction(row, action)}
-              onClose={() => setSelectedKey(null)}
-            />
-          </>
-        )}
-      </main>
+      {shownView === 'Overview' ? (
+        <DeviceOverviewPage bridge={bridge} cpuPercent={cpuMeasured ? cpuPct : null} />
+      ) : (
+        <>
+          {sandboxed ? (
+            <p className="helper-banner">
+              Enable Shizuku/ADB for live CPU%, full process list, and freeze/terminate.
+            </p>
+          ) : null}
+
+          <section className="metrics-grid" aria-label="System Overview">
+            <div className="metric-card">
+              <div className="metric-card__head">
+                <span>TOTAL CPU</span>
+                <span className="num">
+                  {view.system && cpuMeasured
+                    ? `${view.system.cpu_per_core_percent.length} cores`
+                    : 'Not measured'}
+                </span>
+              </div>
+              <div
+                data-testid="system-cpu"
+                className={`metric-card__value num ${
+                  cpuSev === 'crit'
+                    ? 'metric-card__value--crit'
+                    : cpuSev === 'warn'
+                      ? 'metric-card__value--warn'
+                      : ''
+                }`}
+              >
+                {cpuMeasured ? `${cpuPct.toFixed(1)}%` : 'n/a'}
+              </div>
+              <SparklineCanvas samples={view.cpuHistory} width={220} height={36} label="Global CPU sparkline" />
+            </div>
+
+            <div className="metric-card">
+              <div className="metric-card__head">
+                <span>MEMORY</span>
+                <span className="num">{memPct.toFixed(1)}%</span>
+              </div>
+              <div className="metric-card__value num">
+                {formatBytes(memUsed)} / {formatBytes(memTotal)}
+              </div>
+              <SparklineCanvas
+                samples={view.memHistory}
+                width={220}
+                height={36}
+                strokeColor="#10B981"
+                label="Global memory sparkline"
+              />
+            </div>
+          </section>
+
+          <TimeTravelScrubber
+            isScrubbing={view.isScrubbing}
+            scrubSeconds={view.scrubSeconds}
+            ringLength={view.ringLength}
+            inspectedFrameSeq={view.inspectedFrameSeq}
+            onScrub={(secs) => {
+              store.scrubToSeconds(secs);
+              setView(store.getViewState());
+            }}
+            onReturnLive={() => {
+              store.returnToLive();
+              setView(store.getViewState());
+            }}
+          />
+
+          <div className="controls-bar">
+            <div className="controls-left">
+              <input
+                type="search"
+                className="search-input"
+                placeholder="Filter PID, name, or container..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                aria-label="Filter processes"
+                autoCorrect="off"
+                autoCapitalize="off"
+                spellCheck={false}
+              />
+              {!isMobile ? (
+                <button
+                  type="button"
+                  className={`btn ${groupByContainer ? 'btn--active' : ''}`}
+                  onClick={() => setGroupByContainer((prev) => !prev)}
+                >
+                  Group by Container/Service
+                </button>
+              ) : null}
+            </div>
+            {streamError ? (
+              <span className="badge" style={{ color: 'var(--crit)', borderColor: 'var(--crit)' }}>
+                {streamError}
+              </span>
+            ) : null}
+          </div>
+
+          <main className="main-workspace">
+            {isMobile ? (
+              <>
+                <ProcessCards
+                  rows={filteredRows}
+                  onAction={(row, action) => void handleAction(row, action)}
+                  onSelectCard={(row) => setSelectedKey(row.keyString)}
+                />
+                <MobileTelemetrySheet
+                  row={selectedRow}
+                  hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+                  details={details}
+                  onAction={(row, action) => void handleAction(row, action)}
+                  onClose={() => setSelectedKey(null)}
+                />
+              </>
+            ) : (
+              <>
+                <ProcessTable
+                  rows={filteredRows}
+                  capabilities={view.capabilities}
+                  selectedKey={selectedKey}
+                  groupByContainer={groupByContainer}
+                  sortField={sortField}
+                  sortDirection={sortDirection}
+                  onSortChange={handleSortChange}
+                  onSelectRow={(row) => setSelectedKey(row.keyString)}
+                />
+                <InspectorDrawer
+                  row={selectedRow}
+                  hasPerPidNet={view.capabilities?.has_per_pid_network ?? false}
+                  details={details}
+                  onAction={(row, action) => void handleAction(row, action)}
+                  onClose={() => setSelectedKey(null)}
+                />
+              </>
+            )}
+          </main>
+        </>
+      )}
 
       <Toasts toasts={toasts.toasts} onDismiss={toasts.dismiss} />
     </div>

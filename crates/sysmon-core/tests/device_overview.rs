@@ -89,6 +89,10 @@ fn cpu_clocks_are_read_for_the_cores_that_allow_it() {
 
 #[test]
 fn without_any_readable_clock_there_is_none() {
-    assert_eq!(read_cpu_mhz(&cpu_root("noclocks")), None);
+    let root = cpu_root("noclocks");
+    assert_eq!(read_cpu_mhz(&root), None);
+    let emulated = root.join("sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq");
+    fs::write(emulated, "2\n").unwrap();
+    assert_eq!(read_cpu_mhz(&root), None);
     assert_eq!(read_cpu_mhz(&PathBuf::from("/nonexistent")), None);
 }

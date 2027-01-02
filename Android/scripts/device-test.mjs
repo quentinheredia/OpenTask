@@ -203,13 +203,14 @@ try {
   // The surfaces outside the app: nothing until asked for, nothing left after.
   const quiet = (now) => !now.service && !now.pill && !now.notification;
   await expectOutside('nothing runs outside the app by default', quiet);
-  if (!adb('shell', 'dumpsys', 'appwidget').includes(`${APP}/.DeviceWidget`)) throw new Error('no home screen widget');
+  if (!adb('shell', 'dumpsys', 'appwidget').includes(`${APP}/${APP}.DeviceWidget`)) throw new Error('no home screen widget');
   console.log('ok: the home screen widget is offered');
   adb('shell', 'pm', 'grant', APP, 'android.permission.POST_NOTIFICATIONS');
   adb('shell', 'appops', 'set', APP, 'SYSTEM_ALERT_WINDOW', 'allow');
   await setSurface('card', true);
   await expectOutside('the lock screen card is public and has the readings', (now) =>
-    now.service && !now.pill && /vis=PUBLIC/.test(now.notification) && /Battery 42%/.test(now.notification));
+    // The lock screen shows 3 (default) and up, and the card makes no sound.
+    now.service && !now.pill && /importance=3 .*sound=null/.test(now.notification) && /vis=PUBLIC/.test(now.notification) && /Battery 42%/.test(now.notification));
   await setSurface('overlay', true);
   adb('shell', 'input', 'keyevent', 'HOME');
   await expectOutside('the overlay is over other apps', (now) => now.pill);
@@ -228,6 +229,7 @@ try {
   await openView('Processes');
   await expectText(APP);
   await expectText('Enable Shizuku/ADB for live CPU%, full process list, and freeze/terminate.');
+  await sleep(1500);
   screenshot('tier-1-processes');
 
   const live = await inPage(

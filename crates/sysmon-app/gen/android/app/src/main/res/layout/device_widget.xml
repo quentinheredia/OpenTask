@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="6dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical">
+        <TextView style="@style/WidgetLabel" android:layout_width="0dp" android:layout_weight="1" android:letterSpacing="0.08" android:text="@string/widget_title" />
+        <TextView android:id="@+id/updated" style="@style/WidgetLabel" />
+        <TextView
+            android:id="@+id/refresh"
+            style="@style/WidgetLabel"
+            android:contentDescription="@string/widget_refresh"
+            android:paddingHorizontal="10dp"
+            android:text="@string/widget_refresh_sign"
+            android:textColor="@color/readout_accent"
+            android:textSize="15sp" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:baselineAligned="false">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:layout_weight="1" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <TextView style="@style/WidgetLabel" android:layout_width="0dp" android:layout_weight="1" android:text="@string/widget_ram" />
+                <TextView android:id="@+id/ram" style="@style/WidgetValue" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/ram_bar" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="3dp" android:progressDrawable="@drawable/widget_bar_accent" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <TextView style="@style/WidgetLabel" android:layout_width="0dp" android:layout_weight="1" android:text="@string/widget_storage" />
+                <TextView android:id="@+id/storage" style="@style/WidgetValue" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/storage_bar" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="3dp" android:progressDrawable="@drawable/widget_bar_ok" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp">
+        <TextView style="@style/WidgetLabel" android:layout_width="0dp" android:layout_weight="1" android:text="@string/widget_battery" />
+        <TextView android:id="@+id/battery" style="@style/WidgetValue" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp">
+        <TextView style="@style/WidgetLabel" android:layout_width="0dp" android:layout_weight="1" android:text="@string/widget_thermal" />
+        <TextView android:id="@+id/thermal" style="@style/WidgetValue" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp">
+        <TextView style="@style/WidgetLabel" android:layout_width="0dp" android:layout_weight="1" android:text="@string/widget_network" />
+        <TextView android:id="@+id/network" style="@style/WidgetValue" />
+    </LinearLayout>
+</LinearLayout>

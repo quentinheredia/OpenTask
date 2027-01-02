@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colours of ui/src/styles/obsidian.css. -->
+<resources>
+    <color name="readout_surface">#12151E</color>
+    <color name="readout_surface_translucent">#D912151E</color>
+    <color name="readout_track">#232838</color>
+    <color name="readout_text">#E2E8F0</color>
+    <color name="readout_muted">#94A3B8</color>
+    <color name="readout_accent">#38BDF8</color>
+    <color name="readout_ok">#10B981</color>
+</resources>

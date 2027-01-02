@@ -5,6 +5,7 @@ One app, two tiers:
 | | Tier 1, sandboxed | Tier 2, with the helper |
 |---|---|---|
 | Needs | nothing | `adb`, or Shizuku's `rish` |
+| Device | RAM, storage, battery, thermal state, network rate, CPU clocks | the same |
 | Processes | sysmon's own | all |
 | System CPU | not measured (Android 8+ keeps `/proc/stat` from apps) | yes |
 | Control | none | what the ADB shell user may signal, which excludes other apps |
@@ -12,6 +13,44 @@ One app, two tiers:
 
 The app looks for the helper every 3 seconds, and falls back to Tier 1 when it
 goes away. Neither needs a restart of the app.
+
+## Without the helper
+
+The app opens on **Overview**, with what Android tells every app. What a device
+does not report is "n/a", never 0:
+
+| Card | From | Missing when |
+|---|---|---|
+| RAM | `ActivityManager.getMemoryInfo` | |
+| Storage | `StatFs`, for the data partition | |
+| Battery | `BatteryManager`: level, temperature, current | the maker does not report the current |
+| Thermal | `PowerManager`: status, and how near severe throttling is | before Android 10, and 11 for the second |
+| Network | `TrafficStats`, all networks together | for the first 2 seconds |
+| CPU | the percentage needs the helper; clocks from `scaling_cur_freq` | SELinux or the kernel keeps the clocks from apps |
+
+Some makers report the battery current in other units than Android asks for, so
+it can be wrong by a factor of 1000.
+
+### Outside the app
+
+| | Turn on | Permission | Updates |
+|---|---|---|---|
+| Home screen widget | the launcher's widget list | none | every 30 minutes, the shortest Android allows, or with its ↻; every 30 seconds while one of the others is on |
+| Lock screen card | *Overview*, off at first | notifications (Android 13+) | every 2 seconds |
+| Floating overlay | *Overview*, off at first | *Display over other apps* | every 2 seconds |
+
+- **Overlay permission:** sysmon opens Android's *Display over other apps* page
+  only when the switch is turned on. Taking the permission back removes the
+  overlay within 2 seconds and turns the switch off.
+- **Lock screen:** anyone who sees the locked phone can read the card. It is a
+  notification without sound; swiping it away turns it off. Android's own
+  settings can still hide notifications on the lock screen.
+- **What runs:** one foreground service, in a process of its own, only while the
+  card or the overlay is on. It stays when the app is swiped away, and stops
+  updating while the screen is off. With both off, nothing of sysmon runs after
+  the app is closed, except for a moment when the widget updates. It registers no battery, thermal or network listener.
+- **After a restart** of the phone, both come back once sysmon is opened.
+- **Temperature** is the battery's. Android does not give apps the CPU's.
 
 ## Build
 
@@ -73,7 +112,8 @@ gain no access that way.
 
 `Android/scripts/device-test.mjs <app.apk> <sysmon-helper>` installs a debug
 build on a running emulator or device and drives it from Tier 1 to Tier 2 and
-back, reading the real UI. It also suspends, resumes, renices and kills a
-process it started, and checks that a reused PID is left alone. CI runs it on an
-API 34 x86_64 emulator with SELinux enforcing; it has also passed on an
-`aarch64` one. It has not been run on a physical device or through Shizuku.
+back, reading the real UI. It checks the overview's cards, and that the lock
+screen card and the overlay leave nothing behind when they are turned off. It
+also suspends, resumes, renices and kills a process it started, and checks that a
+reused PID is left alone. CI runs it on an API 34 x86_64 emulator with SELinux
+enforcing; it has also passed on an `aarch64` one. It has not been run on a physical device or through Shizuku.
